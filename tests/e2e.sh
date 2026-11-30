@@ -665,6 +665,29 @@ enc_quit_locks() {
 	start_yazi
 }
 
+# Yazi's own quit keys lock too: `q`, `Q`, and Ctrl+C on the last tab (`close`). With nothing
+# unlocked, `q` just quits. Restarts Yazi.
+enc_quit_keys_lock() {
+	yazi_gone() { ! tmux -L "$SOCK" has-session -t e2e 2>/dev/null; }
+	asks() { yazi_gone || on_screen "[Y]es"; }
+	local key
+	for key in q Q C-c; do
+		expect "unlocked" unlock "$WORK/secret.zip"
+		emit reveal "$(mount "$WORK/secret.zip" note.txt)"
+		expect "preview" wait_until on_screen "top secret"
+		expect "copies while inside" wait_until cached "$WORK/secret.zip"
+		keys "$key"
+		wait_until asks && ! yazi_gone && keys y
+		expect "Yazi quit on $key" wait_until yazi_gone
+		expect "copies deleted on $key" not cached "$WORK/secret.zip"
+		start_yazi
+	done
+	keys q
+	wait_until asks && ! yazi_gone && keys y
+	expect "q quits with nothing unlocked" wait_until yazi_gone
+	start_yazi
+}
+
 # A Yazi killed while inside leaves copies; the next `l` on an archive removes them.
 enc_crash_sweep() {
 	expect "unlocked" unlock "$WORK/locked.7z"
@@ -914,7 +937,7 @@ ALL="zip_browse zip_preview zip_copy_out zip_paste_in zip_paste_folder zip_overw
 	pack_extract_selected pack_extract_single pack_extract_macos pack_extract_tarzst pack_extract_opener pack_extract_encrypted \
 	pack_compress_junk pack_extract_gz cache_private saveas_convert saveas_add_password saveas_remove_password find_entry \
 	enc_zip_enter enc_leave_locks enc_zip_paste enc_zip_save_back enc_7z_enter enc_7z_edit \
-	enc_copy_out enc_clean_forgets enc_zipcrypto_open enc_open_cancel enc_quit_locks enc_crash_sweep"
+	enc_copy_out enc_clean_forgets enc_zipcrypto_open enc_open_cancel enc_quit_locks enc_quit_keys_lock enc_crash_sweep"
 for t in ${E2E_TESTS:-$ALL}; do
 	run "$t"
 done

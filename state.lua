@@ -53,6 +53,18 @@ local set_password = ya.sync(function(st, archive, pw)
     end
     ps.sub("cd", check)
     ps.sub("@yank", check)
+    -- A quit key (`q`, `Q`, or Ctrl+C on the last tab) would leave the decrypted copies
+    -- behind, so cancel it (return nil) and run `plugin zipfs quit`, which locks first.
+    -- That one's own quit is no key press, so it isn't caught here again. Ctrl+C runs
+    -- `close`, whose quit on the last tab doesn't fire `key-quit` (Yazi 26.9.1).
+    local function on_quit(body)
+      if not next(st.passwords) then
+        return body
+      end
+      ya.emit("plugin", { "zipfs", body.no_cwd_file and "quit --no-cwd-file" or "quit" })
+    end
+    ps.sub("key-quit", on_quit)
+    ps.sub("key-close", function(body) return #cx.tabs > 1 and body or on_quit(body) end)
   end
 end)
 

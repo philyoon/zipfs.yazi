@@ -89,9 +89,9 @@ them encrypted.
   decrypted copies and the listing are deleted, and the password is forgotten. Entering
   again asks again. Files yanked inside keep it unlocked until you yank something else,
   so they can still be pasted outside.
-- Quitting with `q` / `Q` bound to `plugin zipfs quit` (see Setup) locks every archive
-  first. If Yazi then asks whether to quit with tasks running and you say no, enter the
-  archive again.
+- Quitting with a key (`q`, `Q`, or Ctrl+C on the last tab) locks every archive first.
+  If Yazi then asks whether to quit with tasks running and you say no, enter the archive
+  again.
 - If Yazi dies without that (killed, terminal closed), the next `l` on an archive deletes
   the copies it left. Edited copies that could not be saved stay until you enter that
   archive again, which saves them.
@@ -218,17 +218,6 @@ desc = "Save the archive as another format or password"
 on   = ["g", "/"]
 run  = "plugin zipfs find"
 desc = "Find a file in the archive"
-
-# Locks encrypted archives (deletes their decrypted copies) before quitting.
-[[mgr.prepend_keymap]]
-on   = "q"
-run  = "plugin zipfs quit"
-desc = "Quit"
-
-[[mgr.prepend_keymap]]
-on   = "Q"
-run  = "plugin zipfs -- quit --no-cwd-file"
-desc = "Quit without writing cwd-file"
 ```
 
 To extract with `o` (the "Extract here" entry Yazi offers for archives), point Yazi's
