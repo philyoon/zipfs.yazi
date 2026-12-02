@@ -228,6 +228,10 @@ To extract with `o` (the "Extract here" entry Yazi offers for archives), point Y
 extract = [{ run = "ya emit plugin zipfs extract", desc = "Extract here", for = "unix" }]
 ```
 
+Yazi picks this entry from a file's content, so it also offers it for files that are zips
+inside (docx, pptx, xlsx) or that look like one while a cloud folder is still syncing
+them in. zipfs goes by the name and opens those with your `open` opener instead.
+
 ## How it works
 
 - The code is split by who needs it: `main.lua` answers Yazi's VFS calls and the fetcher

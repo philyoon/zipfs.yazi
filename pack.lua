@@ -292,11 +292,32 @@ local function unpack(archive)
   return "Extracted " .. base(archive) .. " to " .. result
 end
 
+-- Yazi picks "Extract here" from a file's content (`file --mime-type`), zipfs from its name.
+-- So the opener can send files zipfs doesn't unpack: a pptx or docx is a zip inside, and a
+-- cloud file read while it is still syncing in looks like one. Those go to the `open`
+-- opener, as they would without the archive rule. Returns false when there is none.
+local open_instead = ya.sync(function()
+  local rules = rt.opener.open
+  for _, r in pairs(rules and rules:match() or {}) do
+    ya.emit("shell", { r.run, block = r.block, orphan = r.orphan })
+    return true
+  end
+  return false
+end)
+
 -- `plugin zipfs extract`: unpack the selected archives (or the hovered one) next to them,
 -- and files compressed on their own (.gz, .xz, ...). `cmds` brings the password prompt and
 -- the lock from cmds.lua.
 local function extract(_, cmds)
   ya.emit("escape", { visual = true })
+  local paths = targets().paths
+  local none = #paths > 0 -- no archive among them, and none inside one
+  for _, p in ipairs(paths) do
+    none = none and p and not is_single(p) and not format_of(p)
+  end
+  if none and open_instead() then
+    return
+  end
   local lines, worst, skipped = {}, nil, 0
   local function report(msg, level)
     lines[#lines + 1] = msg
@@ -304,7 +325,7 @@ local function extract(_, cmds)
       worst = level
     end
   end
-  for _, p in ipairs(targets().paths) do
+  for _, p in ipairs(paths) do
     if p and is_single(p) then
       report(unpack(p))
     elseif not (p and format_of(p)) then

@@ -55,9 +55,10 @@ group = "mime"
 [opener]
 edit = [{ run = '$WORK/bin/editor %s', block = true, desc = "test editor" }]
 extract = [{ run = "ya emit plugin zipfs extract", desc = "Extract here" }]
+open = [{ run = '$WORK/bin/editor %s', block = true, desc = "test open" }]
 
 [open]
-prepend_rules = [{ url = "*.tar", use = "extract" }, { url = "*", use = "edit" }]
+prepend_rules = [{ url = "*.{tar,pptx}", use = "extract" }, { url = "*", use = "edit" }]
 EOF
 
 cat >"$WORK/bin/trash" <<EOF
@@ -114,6 +115,7 @@ echo "deep" >"$WORK/in/folder/sub/n.txt"
 	echo "meta" >__MACOSX/._d2
 	7zz a -tzip "$WORK/mac.zip" . >/dev/null
 	cp "$WORK/mac.zip" "$WORK/finder.zip" # for extract, which the edit tests leave alone
+	cp "$WORK/mac.zip" "$WORK/deck.pptx"   # a zip by content, not by name
 	# Stored (no compression), then one byte flipped inside the data: a CRC error.
 	head -c 4000 /dev/zero | tr '\0' 'a' >"$WORK/mac/big.txt"
 	7zz a -tzip -mx0 "$WORK/bad.zip" big.txt >/dev/null
@@ -828,6 +830,17 @@ pack_extract_opener() {
 	expect "extracted through the opener" wait_until test -f "$WORK/work (2)/d/a.txt"
 }
 
+# A file the opener sends to extract that zipfs doesn't unpack by its name (a pptx is a zip
+# inside) goes to the `open` opener instead of a "Skipped" warning.
+pack_extract_opens_other() {
+	emit cd "$WORK"
+	emit reveal "$WORK/deck.pptx"
+	wait_until on_screen "deck.pptx"
+	emit open
+	expect "opened with the open opener" wait_until grep -q EDITED-BY-TEST "$WORK/deck.pptx"
+	expect "nothing extracted" not test -e "$WORK/deck"
+}
+
 pack_extract_encrypted() {
 	restart_yazi
 	emit cd "$WORK"
@@ -934,7 +947,7 @@ ALL="zip_browse zip_preview zip_copy_out zip_paste_in zip_paste_folder zip_overw
 	sevenz_browse sevenz_edit tar_browse targz_browse tarzst_browse targz_read_only \
 	epub_browse macos_hidden macos_rename macos_delete test_ok test_inside test_damaged \
 	pack_compress_zip pack_compress_selected pack_overwrite pack_compress_tarzst pack_compress_encrypted pack_extract_folder \
-	pack_extract_selected pack_extract_single pack_extract_macos pack_extract_tarzst pack_extract_opener pack_extract_encrypted \
+	pack_extract_selected pack_extract_single pack_extract_macos pack_extract_tarzst pack_extract_opener pack_extract_opens_other pack_extract_encrypted \
 	pack_compress_junk pack_extract_gz cache_private saveas_convert saveas_add_password saveas_remove_password find_entry \
 	enc_zip_enter enc_leave_locks enc_zip_paste enc_zip_save_back enc_7z_enter enc_7z_edit \
 	enc_copy_out enc_clean_forgets enc_zipcrypto_open enc_open_cancel enc_quit_locks enc_quit_keys_lock enc_crash_sweep"
