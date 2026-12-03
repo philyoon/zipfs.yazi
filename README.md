@@ -20,7 +20,7 @@ Tested on Yazi 26.9.1, on macOS and Linux (CI runs both). The custom VFS API is 
 | 7z, cb7 | yes | yes |
 | rar, cbr | yes | read-only (7zz can't write rar) |
 | iso, cab | yes | read-only |
-| tar | yes | read-only (7zz can't delete from tar) |
+| tar | yes | read-only (7zz can't rewrite pax tars, the format macOS `tar` writes) |
 | tar.gz, tgz, tar.bz2, tbz, tbz2, tar.xz, txz, tar.zst, tzst | yes | read-only |
 
 Editing a signed package (apk, ipa, jar) breaks its signature. dmg is left out: 7zz lists

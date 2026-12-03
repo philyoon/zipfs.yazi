@@ -13,9 +13,9 @@ local AUTO_EXTRACT_MAX = 64 * 1024 * 1024
 local ENCRYPTED_FOLDER_MAX = 256 * 1024 * 1024
 
 -- Formats, matched on the lowercased file name. `type` is 7zz's -t for writing; formats
--- without one are read-only (7zz can't write rar, nor delete from tar). `tar` marks a
--- compressed tar: 7zz sees a single inner .tar there, so that is decompressed into the
--- cache once and browsed instead.
+-- without one are read-only (7zz can't write rar, nor rewrite pax tars, the macOS default).
+-- `tar` marks a compressed tar: 7zz sees a single inner .tar there, so that is
+-- decompressed into the cache once and browsed instead.
 local FORMATS = {
   { "%.zip$", type = "zip" },
   -- Zip under another name. Editing a signed one (apk, ipa, jar) breaks its signature.
