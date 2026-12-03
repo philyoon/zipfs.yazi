@@ -792,6 +792,7 @@ pack_compress_task() {
 	expect "marked failed" on_screen "1 failed"
 	keys Escape
 	chmod 755 "$WORK/ro"
+	restart_yazi # the failed job and its long message would delay later tests' messages
 }
 
 # Several selected files go into one archive named after their folder.
@@ -850,6 +851,7 @@ pack_compress_encrypted() {
 }
 
 pack_extract_folder() {
+	restart_yazi # looks for a message right after the compress tests' burst
 	emit cd "$WORK"
 	emit reveal "$WORK/work.zip"
 	wait_until on_screen "work.zip"
