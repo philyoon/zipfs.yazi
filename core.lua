@@ -298,35 +298,43 @@ local function is_hidden(path)
 end
 
 -- Zips made on Windows store names in its code page (CP949 for Korean) without the UTF-8
--- flag. 7zz on macOS and Linux can't convert them (it ignores -mcp there) and passes each
--- byte that isn't valid UTF-8 through as the character U+EF80 + byte. 7zz matches and
--- extracts by that escaped name, so entries keep it as `raw`; only the shown name is decoded.
-local LEGACY = "CP949"
+-- flag, and tars keep whatever bytes the system used. 7zz on macOS and Linux can't convert
+-- them (it ignores -mcp there). On macOS it shows each byte that isn't valid UTF-8 as the
+-- character U+EF80 + byte; on Linux it passes the bytes through as they are. 7zz matches
+-- and extracts by the name it shows, so entries keep that as `raw`; only the shown name is
+-- decoded. Nothing in the archive says which code page
+-- it is, and a wrong guess often decodes cleanly into wrong names, which a save or rename
+-- would then store. So decoding is off unless the user names the encoding in setup().
 
--- The bytes behind 7zz's escapes in `name`, or nil when it has none.
-local function unescape(name)
+-- The original bytes of a name 7zz shows in `name`, or nil when it is plain UTF-8.
+local function legacy_bytes(name)
   local bytes, n = name:gsub(
     "\xEE([\xBE\xBF])([\x80-\xBF])",
     function(a, b) return string.char(0x80 + (a:byte() - 0xBE) * 64 + (b:byte() - 0x80)) end
   )
-  return n > 0 and bytes or nil
+  if n > 0 then
+    return bytes
+  end
+  return not utf8.len(name) and name or nil
 end
 
--- `7zz l -slt` text -> { [escaped path] = decoded path }, decoding with one iconv run. Empty
--- when there is nothing to decode or iconv can't read the names as LEGACY.
+-- `7zz l -slt` text -> { [path as 7zz shows it] = decoded path }, decoding with one iconv
+-- run. Empty when there is nothing to decode, no `legacy_encoding` is set, or iconv can't
+-- read the names in it.
 local function legacy_names(text)
   local raws, input = {}, {}
   for path in ("\n" .. text):gmatch("\nPath = ([^\n]*)") do
-    local bytes = unescape(path)
+    local bytes = legacy_bytes(path)
     if bytes then
       raws[#raws + 1], input[#input + 1] = path, bytes
     end
   end
-  if #raws == 0 then
+  local encoding = #raws > 0 and state.get_legacy_encoding()
+  if not encoding then
     return {}
   end
   local child = Command("iconv")
-    :arg({ "-f", LEGACY, "-t", "UTF-8" })
+    :arg({ "-f", encoding, "-t", "UTF-8" })
     :stdin(Command.PIPED)
     :stdout(Command.PIPED)
     :stderr(Command.NULL)
@@ -358,7 +366,7 @@ local function clean(path)
 end
 
 -- `7zz l -slt` -> { entries = { [path] = info }, children = { [dir] = { name, ... } },
--- hidden = { [path] = raw path } }. `names` maps escaped paths to decoded ones
+-- hidden = { [path] = raw path } }. `names` maps paths as 7zz shows them to decoded ones
 -- (legacy_names); entries with a decoded path are marked `legacy`.
 local function parse_listing(text, names)
   names = names or {}
@@ -724,7 +732,7 @@ return {
   parse_time = parse_time,
   parse_mode = parse_mode,
   is_hidden = is_hidden,
-  unescape = unescape,
+  legacy_bytes = legacy_bytes,
   parse_listing = parse_listing,
   split = split,
   companions = companions,

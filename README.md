@@ -36,9 +36,9 @@ as much disk space; later visits are fast.
 - Preview files inside (text, images, anything Yazi previews), open them with your usual
   opener.
 - Copy files out: yank inside the archive, paste outside.
-- Non-ASCII names (Korean, Japanese, ...) and names with `[`, `*`, `?`. Zips made on Korean
-  Windows (CP949 names without the UTF-8 flag) show their names decoded, through `iconv`;
-  saving or renaming such an entry stores its name as UTF-8.
+- Non-ASCII names (Korean, Japanese, ...) and names with `[`, `*`, `?`. Names in an older
+  code page, as in zips made on Windows, can be decoded with the `legacy_encoding` option
+  (see Setup).
 - Zips that leave out directory entries (`zip -D`).
 - Zips made by macOS Finder: the `__MACOSX/` folder and `._name` files (Finder metadata)
   are hidden, and follow their item when you rename, delete or trash it.
@@ -237,6 +237,23 @@ Yazi picks this entry from a file's content, so it also offers it for files that
 inside (docx, pptx, xlsx) or that look like one while a cloud folder is still syncing
 them in. zipfs goes by the name and opens those with your `open` opener instead.
 
+### Names from Windows zips
+
+Zips made on Windows, and tars from older systems, may store names in a code page instead
+of UTF-8. Nothing in the archive says which one, so zipfs shows them garbled unless you
+name it in `~/.config/yazi/init.lua`:
+
+```lua
+require("zipfs"):setup {
+  legacy_encoding = "CP949", -- Korean; or "SHIFT_JIS", "GBK", "BIG5", "CP1252", ...
+}
+```
+
+zipfs then decodes those names with `iconv` (any name `iconv -l` lists works). Only names
+that aren't UTF-8 are touched; 7z archives always store UTF-8. Saving or renaming such an
+entry stores its name as UTF-8. If a name doesn't decode in that encoding, the whole
+archive shows as before.
+
 ## How it works
 
 - The code is split by who needs it: `main.lua` answers Yazi's VFS calls and the fetcher
@@ -274,9 +291,8 @@ them in. zipfs goes by the name and opens those with your `open` opener instead.
 
 ## Limits
 
-- Legacy (non-UTF-8) names are decoded as CP949 only. Names from other code pages
-  (Japanese Shift-JIS, Chinese GBK, ...) still show garbled, or decoded wrongly when their
-  bytes happen to be valid CP949.
+- Without `legacy_encoding`, names in an older code page show garbled. With it, names from
+  a different code page than the one set can decode into wrong names.
 - Nested archives are not entered (a zip inside a zip opens with your opener instead).
 - A file of your own named `._something` inside an archive is hidden like Finder metadata.
 - Every VFS call re-reads the cached listing (Yazi gives each call a fresh Lua state), so

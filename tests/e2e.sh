@@ -152,6 +152,18 @@ PY
 	echo "Could not build test archives"
 	exit 1
 }
+# A tar from a system whose locale was CP949 (EUC-KR): tar keeps the bytes as they were.
+python3 -I - "$WORK/legacy.tar" <<'PY' || {
+import io, sys, tarfile
+with tarfile.open(sys.argv[1], "w", format=tarfile.GNU_FORMAT, encoding="cp949") as t:
+    data = b"legacy tar"
+    info = tarfile.TarInfo("한글/파일.txt")
+    info.size = len(data)
+    t.addfile(info, io.BytesIO(data))
+PY
+	echo "Could not build test archives"
+	exit 1
+}
 
 # --- helpers ------------------------------------------------------------------------------
 
@@ -387,7 +399,16 @@ zip_clean_saves_edits() {
 
 files_in() { 7zz l -ba -slt "$1" | grep -c '^Path'; }
 
+legacy_off_by_default() {
+	emit cd "$(mount "$WORK/legacy.zip")"
+	wait_until on_screen "legacy.zip"
+	sleep 1
+	expect "names left undecoded" not on_screen "한글"
+}
+
 legacy_browse() {
+	echo 'require("zipfs"):setup { legacy_encoding = "CP949" }' >"$WORK/cfg/init.lua"
+	restart_yazi
 	emit cd "$(mount "$WORK/legacy.zip" 한글)"
 	expect "decoded names listed" wait_until on_screen "문서.txt"
 	emit reveal "$(mount "$WORK/legacy.zip" 한글/문서.txt)"
@@ -420,6 +441,12 @@ legacy_delete() {
 	emit remove --permanently --force
 	two_left() { test "$(files_in "$WORK/legacy.zip")" -eq 2; }
 	expect "legacy-named file deleted" wait_until two_left
+}
+
+legacy_tar() {
+	emit cd "$(mount "$WORK/legacy.tar" 한글)"
+	emit reveal "$(mount "$WORK/legacy.tar" 한글/파일.txt)"
+	expect "preview of a decoded tar entry" wait_until on_screen "legacy tar"
 }
 
 # --- tests: 7z ------------------------------------------------------------------------
@@ -1023,7 +1050,7 @@ find_entry() {
 start_yazi
 ALL="zip_browse zip_preview zip_copy_out zip_paste_in zip_paste_folder zip_overwrite \
 	zip_move_in zip_rename zip_create zip_delete zip_trash zip_save_back zip_clean_saves_edits \
-	legacy_browse legacy_save_back legacy_rename legacy_delete \
+	legacy_off_by_default legacy_browse legacy_save_back legacy_rename legacy_delete legacy_tar \
 	sevenz_browse sevenz_edit tar_browse targz_browse tarzst_browse targz_read_only \
 	epub_browse macos_hidden macos_rename macos_delete test_ok test_inside test_damaged \
 	pack_compress_zip pack_compress_task pack_compress_selected pack_overwrite pack_compress_tarzst pack_compress_encrypted pack_extract_folder \

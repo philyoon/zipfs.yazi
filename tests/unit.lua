@@ -144,8 +144,9 @@ do
   local esc = function(b) return utf8.char(0xEF00 + b) end
   local dir = esc(0xC7) .. "ѱ" .. esc(0xDB)
   local raw = dir .. "/" .. esc(0xB9) .. esc(0xAE) .. esc(0xBC) .. esc(0xAD) .. ".txt"
-  eq("unescape", T.unescape(raw), "\xC7\xD1\xB1\xDB/\xB9\xAE\xBC\xAD.txt")
-  eq("unescape plain", T.unescape("한글.txt"), nil)
+  eq("legacy bytes, macOS escapes", T.legacy_bytes(raw), "\xC7\xD1\xB1\xDB/\xB9\xAE\xBC\xAD.txt")
+  eq("legacy bytes, Linux raw", T.legacy_bytes("\xC7\xD1\xB1\xDB.txt"), "\xC7\xD1\xB1\xDB.txt")
+  eq("legacy bytes, UTF-8", T.legacy_bytes("한글.txt"), nil)
   local idx = T.parse_listing(
     listing {
       { Path = raw, Folder = "-", Size = "2" },

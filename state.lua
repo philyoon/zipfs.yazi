@@ -7,6 +7,10 @@ local SCHEME, DOMAIN = "archive", "zip"
 -- state each VFS call gets. They are never written to disk and go when Yazi quits.
 local get_password = ya.sync(function(st, archive) return st.passwords and st.passwords[archive] end)
 
+-- `legacy_encoding` from setup() in init.lua, or nil.
+local get_legacy_encoding = ya.sync(function(st) return st.legacy_encoding end)
+local set_legacy_encoding = ya.sync(function(st, enc) st.legacy_encoding = enc end)
+
 -- The archives open in some tab, as { [archive path] = true }.
 local function open_archives()
   local open = {}
@@ -131,6 +135,8 @@ return {
   SCHEME = SCHEME,
   DOMAIN = DOMAIN,
   get_password = get_password,
+  get_legacy_encoding = get_legacy_encoding,
+  set_legacy_encoding = set_legacy_encoding,
   open_archives = open_archives,
   set_password = set_password,
   unlocked = unlocked,
