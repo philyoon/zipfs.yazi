@@ -717,6 +717,23 @@ pack_compress_zip() {
 	expect "no temp file left" not ls "$WORK"/in/.zipfs-* 2>/dev/null
 }
 
+# Each run is a job in Yazi's task list (w); a failed one stays there with the reason.
+pack_compress_task() {
+	emit cd "$WORK/in"
+	emit reveal "$WORK/in/folder"
+	wait_until on_screen "folder"
+	mkdir -p "$WORK/ro" && chmod 555 "$WORK/ro" # 7zz makes missing folders, so fail on a read-only one
+	emit plugin zipfs compress
+	wait_until on_screen "Create archive:"
+	keys C-u "$WORK/ro/x.zip" Enter
+	expect "says it failed" wait_until on_screen "Could not create x.zip"
+	emit tasks:show
+	expect "the job is listed" wait_until on_screen "Compress x.zip"
+	expect "marked failed" on_screen "1 failed"
+	keys Escape
+	chmod 755 "$WORK/ro"
+}
+
 # Several selected files go into one archive named after their folder.
 pack_compress_selected() {
 	emit cd "$WORK/src"
@@ -946,7 +963,7 @@ ALL="zip_browse zip_preview zip_copy_out zip_paste_in zip_paste_folder zip_overw
 	zip_move_in zip_rename zip_create zip_delete zip_trash zip_save_back zip_clean_saves_edits \
 	sevenz_browse sevenz_edit tar_browse targz_browse tarzst_browse targz_read_only \
 	epub_browse macos_hidden macos_rename macos_delete test_ok test_inside test_damaged \
-	pack_compress_zip pack_compress_selected pack_overwrite pack_compress_tarzst pack_compress_encrypted pack_extract_folder \
+	pack_compress_zip pack_compress_task pack_compress_selected pack_overwrite pack_compress_tarzst pack_compress_encrypted pack_extract_folder \
 	pack_extract_selected pack_extract_single pack_extract_macos pack_extract_tarzst pack_extract_opener pack_extract_opens_other pack_extract_encrypted \
 	pack_compress_junk pack_extract_gz cache_private saveas_convert saveas_add_password saveas_remove_password find_entry \
 	enc_zip_enter enc_leave_locks enc_zip_paste enc_zip_save_back enc_7z_enter enc_7z_edit \

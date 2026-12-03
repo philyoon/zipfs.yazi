@@ -64,27 +64,82 @@ end
 
 local function err(kind, fmt, ...) return Error.fs { kind = kind, message = string.format(fmt, ...) } end
 
+-- The last percentage in 7zz's `-bsp1` output ("  0%\b\b\b\b 42% + big"), or nil.
+local function percent(text)
+  local last
+  for d in text:gmatch("(%d+)%%") do
+    last = tonumber(d)
+  end
+  return last
+end
+
+-- Run `cmd` (stdout and stderr piped), writing `pw` to its stdin when given. With
+-- `on_percent`, the run's `-bsp1` progress is read as it comes and passed on. Returns
+-- what `Command:output()` does: a table with status, stdout and stderr.
+local function collect(cmd, pw, on_percent)
+  cmd:stdin(pw and Command.PIPED or Command.NULL)
+  if not pw and not on_percent then
+    return cmd:output()
+  end
+  local child, e = cmd:spawn()
+  if not child then
+    return nil, e
+  end
+  if pw then
+    child:write_all(string.rep(pw .. "\n", 3))
+    child:flush()
+  end
+  if not on_percent then
+    return child:wait_with_output()
+  end
+  local out, errs, tail = {}, {}, ""
+  while true do
+    local chunk, event = child:read(4096)
+    if type(chunk) == "table" then -- Yazi 26.9.1 gives bytes
+      chunk = string.char(table.unpack(chunk))
+    end
+    if not chunk or event == 2 then
+      break
+    elseif event == 1 then
+      errs[#errs + 1] = chunk
+    else
+      out[#out + 1] = chunk
+      local p = percent(tail .. chunk) -- a chunk can split "42%"
+      if p then
+        on_percent(p)
+      end
+      tail = chunk:sub(-8)
+    end
+  end
+  local status
+  status, e = child:wait()
+  if not status then
+    return nil, e
+  end
+  return { status = status, stdout = table.concat(out), stderr = table.concat(errs) }
+end
+
+-- 7zz `args` with progress written to stdout, and nothing else there.
+local function with_progress(args)
+  local out = { args[1], "-bsp1", "-bso0" }
+  table.move(args, 2, #args, 4, out)
+  return out
+end
+
 -- Run 7zz; for an archive with a known password, the password goes in on stdin, never on
 -- the command line where `ps` would show it. 7zz asks at most twice (to open a 7z with
--- encrypted names, then for what it adds), so it gets three copies.
-local function exec(args, archive, cwd)
+-- encrypted names, then for what it adds), so it gets three copies. `on_percent` gets the
+-- progress (0 to 100) as it goes.
+local function exec(args, archive, cwd, on_percent)
   local pw = archive and get_password(archive)
+  if on_percent then
+    args = with_progress(args)
+  end
   local cmd = Command("7zz"):arg(args):stdout(Command.PIPED):stderr(Command.PIPED)
   if cwd then
     cmd:cwd(cwd)
   end
-  local out, e
-  if pw then
-    local child
-    child, e = cmd:stdin(Command.PIPED):spawn()
-    if child then
-      child:write_all(string.rep(pw .. "\n", 3))
-      child:flush()
-      out, e = child:wait_with_output()
-    end
-  else
-    out, e = cmd:stdin(Command.NULL):output()
-  end
+  local out, e = collect(cmd, pw, on_percent)
   if not out then
     return nil, err("NotFound", "zipfs needs `7zz` in PATH: %s", e)
   elseif out.status.success then
@@ -579,6 +634,9 @@ return {
   format_of = format_of,
   writable = writable,
   err = err,
+  percent = percent,
+  collect = collect,
+  with_progress = with_progress,
   exec = exec,
   run = run,
   read_file = read_file,

@@ -93,6 +93,13 @@ for name, want in pairs {
   eq("format_of " .. name, got, want)
 end
 
+-- 7zz -bsp1 progress: percentages between backspaces.
+eq("percent: last one wins", T.percent("  0%\b\b\b\b    \b\b\b\b 10% + big\b\b 21% + big"), 21)
+eq("percent: none", T.percent("  0M Scan\b\b\b"), nil)
+eq("percent: 100", T.percent("100%"), 100)
+local wp = T.with_progress { "x", "-y", "/a.zip" }
+eq("with_progress keeps the command first", table.concat(wp, " "), "x -bsp1 -bso0 -y /a.zip")
+
 check("zip is writable", T.writable("/x/a.zip"))
 check("7z is writable", T.writable("/x/a.7z"))
 check("rar is read-only", not T.writable("/x/a.rar"))

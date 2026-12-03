@@ -6,14 +6,43 @@ local state = require(".state")
 local SCHEME, DOMAIN, targets, get_password, set_password, current_archive =
   state.SCHEME, state.DOMAIN, state.targets, state.get_password, state.set_password, state.current_archive
 local core = require(".core")
-local FORMATS, format_of, exec, err, source, index =
-  core.FORMATS, core.format_of, core.exec, core.err, core.source, core.index
+local FORMATS, format_of, exec, err, source, index, collect, with_progress =
+  core.FORMATS, core.format_of, core.exec, core.err, core.source, core.index, core.collect, core.with_progress
 
 -- Yazi shows three messages at a time and queues the rest, so each command shows one, and
 -- success is brief.
 local function notify(content, level)
   local timeout = ({ error = 8, warn = 5 })[level] or 2
   ya.notify { title = "zipfs", content = content, level = level or "info", timeout = timeout }
+end
+
+-- A job in Yazi's task list (`w`) for one long run, with a progress bar when `measured`.
+-- Returns `at(percent)` and `done(err)`. Cancelling it there doesn't stop the run: Yazi
+-- 26.9.1 doesn't tell the plugin.
+local function new_task(title, measured)
+  local task = ya.task("custom", { pool = "plugin", track = true, progress = measured }):name(title):spawn()
+  if measured then
+    task:progress { total = 1, workload = 100 }
+  end
+  task:acquire()
+  local last = 0
+  local function at(p)
+    p = math.min(math.floor(p), 100)
+    if measured and p > last then
+      task:progress { processed = p - last }
+      last = p
+    end
+  end
+  local function done(e)
+    if e then
+      task:progress { failed = 1 }
+      task:fail(tostring(e))
+    else
+      task:progress { success = 1 }
+      task:succeed()
+    end
+  end
+  return at, done
 end
 
 local function base(path) return path:match("[^/]+$") end
@@ -52,21 +81,10 @@ local function free_name(folder, name, is_dir)
   end
 end
 
--- Run a command, writing `pw` to its stdin when given. Returns nil or an error.
-local function spawn(cmd, pw)
-  cmd:stdout(Command.PIPED):stderr(Command.PIPED)
-  local out, e
-  if pw then
-    local child
-    child, e = cmd:stdin(Command.PIPED):spawn()
-    if child then
-      child:write_all(string.rep(pw .. "\n", 3)) -- 7zz asks twice when making an encrypted 7z
-      child:flush()
-      out, e = child:wait_with_output()
-    end
-  else
-    out, e = cmd:stdin(Command.NULL):output()
-  end
+-- Run a command, writing `pw` to its stdin when given; `on_percent` as in core.collect.
+-- Returns nil or an error.
+local function spawn(cmd, pw, on_percent)
+  local out, e = collect(cmd:stdout(Command.PIPED):stderr(Command.PIPED), pw, on_percent)
   if not out then
     return err("NotFound", "%s", e)
   elseif not out.status.success then
@@ -127,7 +145,7 @@ end
 
 -- Pack `paths` into `out` (a temporary name; the caller renames it into place). `pw`
 -- encrypts a zip (AES-256) or 7z (names too). Returns nil or an error.
-local function build(kind, out, paths, pw, excludes)
+local function build(kind, out, paths, pw, excludes, on_percent)
   if kind == "tar" then
     local cmd = Command("tar"):arg({ "-caf", out }):env("COPYFILE_DISABLE", "1") -- no ._ files on macOS
     for _, x in ipairs(excludes) do
@@ -151,14 +169,17 @@ local function build(kind, out, paths, pw, excludes)
   for _, p in ipairs(paths) do
     args[#args + 1] = p
   end
-  return spawn(Command("7zz"):arg(args), pw)
+  if on_percent then
+    args = with_progress(args)
+  end
+  return spawn(Command("7zz"):arg(args), pw, on_percent)
 end
 
 -- Build beside `out` and rename over it: 7zz would add to an existing archive instead of
 -- replacing it, and a failed run leaves nothing half-written.
-local function build_into(kind, out, paths, pw, excludes)
+local function build_into(kind, out, paths, pw, excludes, on_percent)
   local tmp = string.format("%s/.zipfs-%d%d-%s", dir(out), os.time(), math.random(1e6), base(out))
-  local e = build(kind, tmp, paths, pw, excludes)
+  local e = build(kind, tmp, paths, pw, excludes, on_percent)
   if not e then
     local ok, why = os.rename(tmp, out)
     e = not ok and err("Other", "%s", why) or nil
@@ -239,7 +260,9 @@ local function compress(job)
   if exists(out) and not confirm("Overwrite " .. base(out) .. "?") then
     return
   end
-  local e = build_into(kind, out, t.paths, pw, junk_excludes(t.paths))
+  local at, done = new_task("Compress " .. base(out), kind ~= "tar") -- tar runs show no progress
+  local e = build_into(kind, out, t.paths, pw, junk_excludes(t.paths), at)
+  done(e)
   if e then
     return notify("Could not create " .. base(out) .. ": " .. tostring(e), "error")
   end
@@ -249,7 +272,7 @@ end
 -- Extract all of `archive` into a new temporary folder beside `near`. `meta` keeps Finder
 -- metadata (__MACOSX/, ._name), which is otherwise left out as it is hidden when browsing.
 -- Returns the folder and its items, or nil and an error.
-local function unpack_to(archive, near, meta)
+local function unpack_to(archive, near, meta, on_percent)
   local src, e = source(archive) -- a compressed tar is decompressed into the cache first
   if not src then
     return nil, e
@@ -262,7 +285,7 @@ local function unpack_to(archive, near, meta)
   end
   args[#args + 1] = src
   local _
-  _, e = exec(args, archive)
+  _, e = exec(args, archive, nil, on_percent)
   if e then
     fs.remove("dir_all", Url(tmp))
     return nil, e
@@ -273,7 +296,9 @@ end
 -- Unpack `archive` next to itself. An archive with one top-level item yields just that
 -- item, one with more gets a folder named after it. Returns the message and its level.
 local function unpack(archive)
-  local tmp, items = unpack_to(archive, archive, false)
+  local at, done = new_task("Extract " .. base(archive), true)
+  local tmp, items = unpack_to(archive, archive, false, at)
+  done(not tmp and items or nil)
   if not tmp then
     return "Could not extract " .. base(archive) .. ": " .. tostring(items), "error"
   end
@@ -414,10 +439,14 @@ local function save_as(_, cmds)
   if idx and core.writable(archive) then
     require(".edit").settle(archive, idx, nil)
   end
-  local tmp, items = unpack_to(archive, out, true)
+  -- Unpacking is the first half of the progress bar, packing the second.
+  local at, done = new_task("Save " .. base(out), true)
+  local tmp, items = unpack_to(archive, out, true, function(p) at(p / 2) end)
   if not tmp then
+    done(items)
     return finish("Could not save " .. base(out) .. ": " .. tostring(items), "error")
   elseif #items == 0 then
+    done()
     fs.remove("dir", Url(tmp))
     return finish(base(archive) .. " is empty", "warn")
   end
@@ -425,7 +454,8 @@ local function save_as(_, cmds)
   for i, it in ipairs(items) do
     paths[i] = tostring(it.url)
   end
-  local e = build_into(kind, out, paths, pw ~= "" and pw or nil, {})
+  local e = build_into(kind, out, paths, pw ~= "" and pw or nil, {}, function(p) at(50 + p / 2) end)
+  done(e)
   fs.remove("dir_all", Url(tmp))
   if e then
     return finish("Could not save " .. base(out) .. ": " .. tostring(e), "error")

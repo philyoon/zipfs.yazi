@@ -135,6 +135,9 @@ What this does not protect against:
   or none (it asks before dropping one). Everything goes along, Finder metadata included,
   and edits not yet saved into the archive too. Saving under the archive's own name
   replaces it, which is how you change its password.
+- Each of these runs is a job in Yazi's task list (`w`), with its progress in the status
+  bar; making a tar shows none. A failed run stays in the list with the reason.
+  Cancelling one there doesn't stop it: Yazi 26.9.1 doesn't tell plugins.
 
 ### Find
 
