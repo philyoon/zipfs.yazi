@@ -135,6 +135,24 @@ echo "deep" >"$WORK/in/folder/sub/n.txt"
 	exit 1
 }
 
+# A zip as Windows makes it for Korean names: CP949 bytes and no UTF-8 flag. zipfile
+# would set the flag, so it writes ASCII placeholders and the bytes are swapped in after.
+python3 -I - "$WORK/legacy.zip" <<'PY' || {
+import sys, zipfile
+names = {"한글/문서.txt": "legacy one", "한글/메모.txt": "legacy two", "한글/사진.txt": "legacy three"}
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    for i, (name, text) in enumerate(names.items()):
+        z.writestr(str(i) * len(name.encode("cp949")), text)
+data = open(sys.argv[1], "rb").read()
+for i, name in enumerate(names):
+    raw = name.encode("cp949")
+    data = data.replace(str(i).encode() * len(raw), raw)
+open(sys.argv[1], "wb").write(data)
+PY
+	echo "Could not build test archives"
+	exit 1
+}
+
 # --- helpers ------------------------------------------------------------------------------
 
 # Yazi's IPC socket lives in TMPDIR, so ya needs the same one as the Yazi it talks to.
@@ -259,6 +277,9 @@ zip_preview() {
 	emit cd "$(mount "$WORK/work.zip" d)"
 	emit reveal "$(mount "$WORK/work.zip" d/a.txt)"
 	expect "preview of a nested file" wait_until on_screen "nested a"
+	emit cd "$(mount "$WORK/work.zip" 한글폴더)"
+	emit reveal "$(mount "$WORK/work.zip" 한글폴더/파일.txt)"
+	expect "preview of a Korean-named file" wait_until on_screen "korean"
 }
 
 zip_copy_out() {
@@ -360,6 +381,45 @@ zip_clean_saves_edits() {
 	saved() { cat_in "$WORK/work.zip" keep.txt | grep -q CLEAN-EDIT; }
 	expect "edit saved before the clean" wait_until saved
 	expect "zip still valid" 7zz t "$WORK/work.zip" >/dev/null
+}
+
+# --- tests: legacy (CP949) names ---------------------------------------------------------
+
+files_in() { 7zz l -ba -slt "$1" | grep -c '^Path'; }
+
+legacy_browse() {
+	emit cd "$(mount "$WORK/legacy.zip" 한글)"
+	expect "decoded names listed" wait_until on_screen "문서.txt"
+	emit reveal "$(mount "$WORK/legacy.zip" 한글/문서.txt)"
+	expect "preview of a decoded entry" wait_until on_screen "legacy one"
+}
+
+legacy_save_back() {
+	emit reveal "$(mount "$WORK/legacy.zip" 한글/문서.txt)"
+	wait_until on_screen "legacy one"
+	emit open
+	edited() { cat_in "$WORK/legacy.zip" 한글/문서.txt | grep -q EDITED-BY-TEST; }
+	expect "edit saved under the UTF-8 name" wait_until edited
+	expect "no twin left behind" test "$(files_in "$WORK/legacy.zip")" -eq 3
+}
+
+legacy_rename() {
+	emit reveal "$(mount "$WORK/legacy.zip" 한글/메모.txt)"
+	wait_until on_screen "메모.txt"
+	emit rename --empty=all
+	sleep 0.5
+	keys "memo.txt" Enter
+	expect "renamed from its legacy name" wait_until has "$WORK/legacy.zip" 한글/memo.txt
+	expect "still three files" test "$(files_in "$WORK/legacy.zip")" -eq 3
+}
+
+legacy_delete() {
+	emit cd "$(mount "$WORK/legacy.zip" 한글)"
+	emit reveal "$(mount "$WORK/legacy.zip" 한글/사진.txt)"
+	wait_until on_screen "사진.txt"
+	emit remove --permanently --force
+	two_left() { test "$(files_in "$WORK/legacy.zip")" -eq 2; }
+	expect "legacy-named file deleted" wait_until two_left
 }
 
 # --- tests: 7z ------------------------------------------------------------------------
@@ -961,6 +1021,7 @@ find_entry() {
 start_yazi
 ALL="zip_browse zip_preview zip_copy_out zip_paste_in zip_paste_folder zip_overwrite \
 	zip_move_in zip_rename zip_create zip_delete zip_trash zip_save_back zip_clean_saves_edits \
+	legacy_browse legacy_save_back legacy_rename legacy_delete \
 	sevenz_browse sevenz_edit tar_browse targz_browse tarzst_browse targz_read_only \
 	epub_browse macos_hidden macos_rename macos_delete test_ok test_inside test_damaged \
 	pack_compress_zip pack_compress_task pack_compress_selected pack_overwrite pack_compress_tarzst pack_compress_encrypted pack_extract_folder \

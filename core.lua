@@ -129,13 +129,15 @@ end
 -- Run 7zz; for an archive with a known password, the password goes in on stdin, never on
 -- the command line where `ps` would show it. 7zz asks at most twice (to open a 7z with
 -- encrypted names, then for what it adds), so it gets three copies. `on_percent` gets the
--- progress (0 to 100) as it goes.
-local function exec(args, archive, cwd, on_percent)
+-- progress (0 to 100) as it goes. With `to`, 7zz's stdout goes into that file instead.
+local function exec(args, archive, cwd, on_percent, to)
   local pw = archive and get_password(archive)
   if on_percent then
     args = with_progress(args)
   end
-  local cmd = Command("7zz"):arg(args):stdout(Command.PIPED):stderr(Command.PIPED)
+  local cmd = to and Command("sh"):arg { "-c", 'exec 7zz "$@" >"$0"', to, table.unpack(args) }
+    or Command("7zz"):arg(args)
+  cmd:stdout(Command.PIPED):stderr(Command.PIPED)
   if cwd then
     cmd:cwd(cwd)
   end
@@ -295,9 +297,71 @@ local function is_hidden(path)
   return path == "__MACOSX" or path:sub(1, 9) == "__MACOSX/" or (path:match("[^/]+$") or ""):sub(1, 2) == "._"
 end
 
+-- Zips made on Windows store names in its code page (CP949 for Korean) without the UTF-8
+-- flag. 7zz on macOS and Linux can't convert them (it ignores -mcp there) and passes each
+-- byte that isn't valid UTF-8 through as the character U+EF80 + byte. 7zz matches and
+-- extracts by that escaped name, so entries keep it as `raw`; only the shown name is decoded.
+local LEGACY = "CP949"
+
+-- The bytes behind 7zz's escapes in `name`, or nil when it has none.
+local function unescape(name)
+  local bytes, n = name:gsub(
+    "\xEE([\xBE\xBF])([\x80-\xBF])",
+    function(a, b) return string.char(0x80 + (a:byte() - 0xBE) * 64 + (b:byte() - 0x80)) end
+  )
+  return n > 0 and bytes or nil
+end
+
+-- `7zz l -slt` text -> { [escaped path] = decoded path }, decoding with one iconv run. Empty
+-- when there is nothing to decode or iconv can't read the names as LEGACY.
+local function legacy_names(text)
+  local raws, input = {}, {}
+  for path in ("\n" .. text):gmatch("\nPath = ([^\n]*)") do
+    local bytes = unescape(path)
+    if bytes then
+      raws[#raws + 1], input[#input + 1] = path, bytes
+    end
+  end
+  if #raws == 0 then
+    return {}
+  end
+  local child = Command("iconv")
+    :arg({ "-f", LEGACY, "-t", "UTF-8" })
+    :stdin(Command.PIPED)
+    :stdout(Command.PIPED)
+    :stderr(Command.NULL)
+    :spawn()
+  if not child then
+    return {}
+  end
+  child:write_all(table.concat(input, "\n") .. "\n")
+  child:flush()
+  local out = child:wait_with_output()
+  if not (out and out.status.success) then
+    return {}
+  end
+  local names, i = {}, 0
+  for line in out.stdout:gmatch("([^\n]*)\n") do
+    i = i + 1
+    names[raws[i] or ""] = line
+  end
+  return i == #raws and names or {}
+end
+
+-- "./a/b/" -> "a/b"; nil for "." and "".
+local function clean(path)
+  while path and (path:find("^/") or path:find("^%./")) do
+    path = path:gsub("^/+", ""):gsub("^%./+", "")
+  end
+  path = path and path:gsub("/+$", "")
+  return path ~= "." and path ~= "" and path or nil
+end
+
 -- `7zz l -slt` -> { entries = { [path] = info }, children = { [dir] = { name, ... } },
--- hidden = { [path] = raw path } }
-local function parse_listing(text)
+-- hidden = { [path] = raw path } }. `names` maps escaped paths to decoded ones
+-- (legacy_names); entries with a decoded path are marked `legacy`.
+local function parse_listing(text, names)
+  names = names or {}
   local entries, children = { [""] = { dir = true, len = 0, mode = DIR_MODE } }, { [""] = {} }
   local hidden, encrypted, aes, locked = {}, false, false, false
 
@@ -312,11 +376,13 @@ local function parse_listing(text)
   end
 
   -- Zips may leave out directory entries ("zip -D"), so missing parents are synthesized.
-  local function ensure_dir(path)
+  -- `disk` is the same folder as 7zz names it, so a decoded one can still be renamed.
+  local function ensure_dir(path, disk)
     while path ~= "" and not entries[path] do
-      entries[path] = { dir = true, len = 0, mode = DIR_MODE }
+      entries[path] = { dir = true, len = 0, mode = DIR_MODE, raw = disk ~= path and disk or nil }
       children[path] = children[path] or {}
       path = add_child(path)
+      disk = disk:match("^(.*)/[^/]+$") or ""
     end
   end
 
@@ -335,14 +401,8 @@ local function parse_listing(text)
     encrypted = encrypted or kv.Encrypted == "+"
     aes = aes or (kv.Method or ""):find("AES") ~= nil
 
-    local path = kv.Path
-    while path and (path:find("^/") or path:find("^%./")) do
-      path = path:gsub("^/+", ""):gsub("^%./+", "")
-    end
-    path = path and path:gsub("/+$", "")
-    if path == "." then
-      path = nil
-    end
+    local path = kv.Path and clean(names[kv.Path] or kv.Path)
+    local disk = names[kv.Path] and clean(kv.Path)
     -- Skip "../" entries: they would let a hostile zip write outside the cache folder.
     local unsafe = path and (path == ".." or path:find("^%.%./") or path:find("/%.%./") or path:find("/%.%.$"))
     if path and path ~= "" and not unsafe and is_hidden(path) then
@@ -350,7 +410,7 @@ local function parse_listing(text)
     elseif path and path ~= "" and not unsafe then
       -- 7z listings have no Folder field; the attributes start with "D" instead.
       local is_dir = kv.Folder == "+" or (kv.Folder == nil and (kv.Attributes or ""):find("^D") ~= nil)
-      ensure_dir(path:match("^(.*)/[^/]+$") or "")
+      ensure_dir(path:match("^(.*)/[^/]+$") or "", (disk or path):match("^(.*)/[^/]+$") or "")
       if not entries[path] then
         add_child(path)
       end
@@ -359,6 +419,7 @@ local function parse_listing(text)
       end
       entries[path] = {
         raw = kv.Path,
+        legacy = disk and true or nil,
         encrypted = kv.Encrypted == "+",
         dir = is_dir,
         len = is_dir and 0 or tonumber(kv.Size) or 0,
@@ -505,7 +566,7 @@ local function index(archive)
     prune_versions(archive, dir) -- first sight of this version: drop the older ones
   end
 
-  local idx = parse_listing(text)
+  local idx = parse_listing(text, legacy_names(text))
   idx.dir = dir
   idx.tree = string.format("%s/%stree", cache_root(), archive_prefix(archive))
   idx.entries[""].mtime = cha.mtime -- the archive root looks as new as the archive itself
@@ -588,11 +649,24 @@ local function extract_many(archive, idx, inners)
     return false, e
   end
   local stage = string.format("%s.x%d%d", idx.tree, os.time(), math.random(1e9))
-  local args = { "x", "-y", "-spd", "-sccUTF-8", "-o" .. stage, src, "--" }
+  local args, e = { "x", "-y", "-spd", "-sccUTF-8", "-o" .. stage, src, "--" }, nil
   for _, inner in ipairs(todo) do
-    args[#args + 1] = idx.entries[inner].raw or inner
+    local info = idx.entries[inner]
+    if info.legacy then
+      -- 7zz would write it under its escaped name, which macOS refuses when the bytes form
+      -- unassigned characters ("Illegal byte sequence"), so it goes out under the shown one.
+      fs.create("dir_all", Url(stage .. "/" .. inner).parent)
+      e = select(2, exec({ "e", "-so", "-spd", src, "--", info.raw }, archive, nil, nil, stage .. "/" .. inner))
+      if e then
+        break
+      end
+    else
+      args[#args + 1] = info.raw or inner
+    end
   end
-  local _, e = run(args, archive)
+  if not e and #args > 7 then
+    e = select(2, run(args, archive))
+  end
   if not e then
     for _, inner in ipairs(todo) do
       local to = Url(idx.tree .. "/" .. inner)
@@ -650,6 +724,7 @@ return {
   parse_time = parse_time,
   parse_mode = parse_mode,
   is_hidden = is_hidden,
+  unescape = unescape,
   parse_listing = parse_listing,
   split = split,
   companions = companions,

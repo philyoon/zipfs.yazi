@@ -60,7 +60,7 @@ local function remove(url, mode)
     elseif mode == "dir" and #(idx.children[inner] or {}) > 0 then
       return nil, err("DirectoryNotEmpty", "Directory not empty: %s", inner)
     end
-    return with_companions({ "d", "-spd", "-sccUTF-8", archive, "--", inner }, idx, inner)
+    return with_companions({ "d", "-spd", "-sccUTF-8", archive, "--", info.raw or inner }, idx, inner)
   end)
 end
 
@@ -88,7 +88,7 @@ local function rename(from, to)
       return nil, err("NotFound", "No such directory: %s", parent)
     end
     -- 7zz renames a folder together with everything under it.
-    local args = { "rn", "-spd", "-sccUTF-8", archive, "--", src, dst }
+    local args = { "rn", "-spd", "-sccUTF-8", archive, "--", idx.entries[src].raw or src, dst }
     for _, c in ipairs(companions(idx, src, dst)) do
       args[#args + 1], args[#args + 2] = c[3], c[2]
     end
@@ -219,6 +219,22 @@ local function write_back(archive, inners)
     local todo = edited_among(idx, inners) -- again, inside the lock
     if #todo == 0 then
       return todo
+    end
+    -- An entry 7zz names differently (a decoded legacy name, see core.lua) gets its shown
+    -- name first, so the add below replaces it instead of adding a twin.
+    local rn = { "rn", "-spd", "-sccUTF-8", archive, "--" }
+    for _, inner in ipairs(todo) do
+      local raw = idx.entries[inner].raw
+      if raw and raw ~= inner then
+        rn[#rn + 1], rn[#rn + 2] = raw, inner
+      end
+    end
+    if #rn > 5 then
+      local ok, e = seven(rn, nil, archive)
+      remove_cache(idx.dir)
+      if not ok then
+        return nil, e
+      end
     end
     local args, e = add_args(archive, idx)
     if not args then
@@ -428,7 +444,7 @@ local function trash(url)
     if not ok then
       return nil, e
     end
-    return with_companions({ "d", "-spd", "-sccUTF-8", archive, "--", inner }, idx, inner)
+    return with_companions({ "d", "-spd", "-sccUTF-8", archive, "--", info.raw or inner }, idx, inner)
   end)
   fs.remove("dir_all", Url(stage))
   return ok, e

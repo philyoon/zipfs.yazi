@@ -136,6 +136,29 @@ do
   eq("zip raw path kept", idx.entries["docs/a.txt"].raw, "docs/a.txt")
 end
 
+-- parse_listing: legacy (CP949) names, as 7zz escapes them --------------------------------
+
+do
+  -- "한글/문서.txt" in CP949 is C7 D1 B1 DB / B9 AE BC AD. 7zz shows bytes that aren't UTF-8
+  -- as U+EF80 + byte; D1 B1 happen to be valid UTF-8 (U+0471) and pass through.
+  local esc = function(b) return utf8.char(0xEF00 + b) end
+  local dir = esc(0xC7) .. "ѱ" .. esc(0xDB)
+  local raw = dir .. "/" .. esc(0xB9) .. esc(0xAE) .. esc(0xBC) .. esc(0xAD) .. ".txt"
+  eq("unescape", T.unescape(raw), "\xC7\xD1\xB1\xDB/\xB9\xAE\xBC\xAD.txt")
+  eq("unescape plain", T.unescape("한글.txt"), nil)
+  local idx = T.parse_listing(
+    listing {
+      { Path = raw, Folder = "-", Size = "2" },
+    },
+    { [raw] = "한글/문서.txt" }
+  )
+  eq("legacy root", sorted(idx.children[""]), "한글")
+  eq("legacy raw kept", idx.entries["한글/문서.txt"].raw, raw)
+  eq("legacy marked", idx.entries["한글/문서.txt"].legacy, true)
+  eq("legacy implicit dir raw", idx.entries["한글"].raw, dir)
+  eq("utf8 not legacy", T.parse_listing(listing { { Path = "a.txt", Size = "1" } }).entries["a.txt"].legacy, nil)
+end
+
 -- parse_listing: zip without directory entries (zip -D) ---------------------------------
 
 do

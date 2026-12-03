@@ -36,7 +36,9 @@ as much disk space; later visits are fast.
 - Preview files inside (text, images, anything Yazi previews), open them with your usual
   opener.
 - Copy files out: yank inside the archive, paste outside.
-- Non-ASCII names (Korean, Japanese, ...) and names with `[`, `*`, `?`.
+- Non-ASCII names (Korean, Japanese, ...) and names with `[`, `*`, `?`. Zips made on Korean
+  Windows (CP949 names without the UTF-8 flag) show their names decoded, through `iconv`;
+  saving or renaming such an entry stores its name as UTF-8.
 - Zips that leave out directory entries (`zip -D`).
 - Zips made by macOS Finder: the `__MACOSX/` folder and `._name` files (Finder metadata)
   are hidden, and follow their item when you rename, delete or trash it.
@@ -272,6 +274,9 @@ them in. zipfs goes by the name and opens those with your `open` opener instead.
 
 ## Limits
 
+- Legacy (non-UTF-8) names are decoded as CP949 only. Names from other code pages
+  (Japanese Shift-JIS, Chinese GBK, ...) still show garbled, or decoded wrongly when their
+  bytes happen to be valid CP949.
 - Nested archives are not entered (a zip inside a zip opens with your opener instead).
 - A file of your own named `._something` inside an archive is hidden like Finder metadata.
 - Every VFS call re-reads the cached listing (Yazi gives each call a fresh Lua state), so
