@@ -55,6 +55,24 @@ end
 local function base(path) return path:match("[^/]+$") end
 local function dir(path) return path:match("^(.*)/[^/]+$") or "." end
 
+-- The folder an archive's entries are stored relative to, as Yazi's own compress does: the
+-- nearest folder holding `here` (the folder you are in, or nil) and every one of `paths`.
+-- Files picked in two folders keep those folders' names, so two "n.txt" never clash. ""
+-- is the filesystem root.
+local function shared_root(here, paths)
+  local root = here or dir(paths[1])
+  local function holds(p)
+    local d = dir(p)
+    return root == "" or d == root or d:sub(1, #root + 1) == root .. "/"
+  end
+  for _, p in ipairs(paths) do
+    while not holds(p) do
+      root = dir(root)
+    end
+  end
+  return root
+end
+
 -- Go to `path`, what a run made, if you are still where `before` (from place()) says: the
 -- folder it is in, on the same file. A run can take minutes, and moving the cursor after
 -- you moved on could make your next key act on the wrong file.
@@ -207,9 +225,16 @@ local function tar_flag(name)
   end
 end
 
--- Pack `paths` into `out` (a temporary name; the caller renames it into place to `name`).
--- `pw` encrypts a zip (AES-256) or 7z (names too). Returns nil or an error.
-local function build(kind, out, name, paths, pw, excludes, on_percent)
+-- Pack `paths` into `out` (a temporary name; the caller renames it into place to `name`),
+-- stored relative to shared_root(here, paths). `pw` encrypts a zip (AES-256) or 7z (names
+-- too). Returns nil or an error.
+local function build(kind, out, name, paths, here, pw, excludes, on_percent)
+  local root = shared_root(here, paths)
+  local rel = {}
+  for i, p in ipairs(paths) do
+    rel[i] = p:sub(#root + 2)
+  end
+  root = root == "" and "/" or root
   if kind == "tar" then
     -- The flag comes from the final name: tar -a would read it from out's ".tmp".
     local cmd = Command("tar"):arg({ "-cf", out }):env("COPYFILE_DISABLE", "1") -- no ._ files on macOS
@@ -219,9 +244,7 @@ local function build(kind, out, name, paths, pw, excludes, on_percent)
     for _, x in ipairs(excludes) do
       cmd:arg { "--exclude", x } -- GNU tar wants these before the files
     end
-    for _, p in ipairs(paths) do
-      cmd:arg { "-C", dir(p), base(p) }
-    end
+    cmd:arg { "-C", root }:arg(rel)
     return spawn(cmd)
   end
   local args = { "a", "-t" .. kind, "-sccUTF-8" }
@@ -234,13 +257,11 @@ local function build(kind, out, name, paths, pw, excludes, on_percent)
   end
   args[#args + 1] = out
   args[#args + 1] = "--"
-  for _, p in ipairs(paths) do
-    args[#args + 1] = p
-  end
+  table.move(rel, 1, #rel, #args + 1, args)
   if on_percent then
     args = with_progress(args)
   end
-  return spawn(Command("7zz"):arg(args), pw, on_percent)
+  return spawn(Command("7zz"):cwd(root):arg(args), pw, on_percent)
 end
 
 -- Build beside `out` and rename over it: 7zz would add to an existing archive instead of
@@ -248,7 +269,7 @@ end
 -- "out.zipfs.tmp", so you can see it grow and tell who is writing it. One already there
 -- (another run, or a leftover) is never reused, as 7zz would add to it: a free
 -- "out_1.zipfs.tmp" is taken instead.
-local function build_into(kind, out, paths, pw, excludes, on_percent)
+local function build_into(kind, out, paths, here, pw, excludes, on_percent)
   local tmp
   for i = 0, 999 do
     tmp = string.format("%s%s.zipfs.tmp", out, i > 0 and "_" .. i or "")
@@ -257,7 +278,7 @@ local function build_into(kind, out, paths, pw, excludes, on_percent)
     end
   end
   local guard = remove_on_exit(tmp)
-  local e = build(kind, tmp, base(out), paths, pw, excludes, on_percent)
+  local e = build(kind, tmp, base(out), paths, here, pw, excludes, on_percent)
   if not e then
     local ok, why = os.rename(tmp, out)
     e = not ok and err("Other", "%s", why) or nil
@@ -354,7 +375,7 @@ local function compress(job)
   ya.emit("escape", { select = true })
   local before = place()
   local at, done = new_task("Compress " .. base(out), kind ~= "tar") -- tar runs show no progress
-  local e = build_into(kind, out, t.paths, pw, junk_excludes(t.paths), at)
+  local e = build_into(kind, out, t.paths, t.cwd, pw, junk_excludes(t.paths), at)
   done(e)
   if e then
     return notify("Could not create " .. base(out) .. ": " .. tostring(e), "error")
@@ -556,7 +577,7 @@ local function save_as(_, cmds)
   for i, it in ipairs(items) do
     paths[i] = tostring(it.url)
   end
-  local e = build_into(kind, out, paths, pw ~= "" and pw or nil, {}, function(p) at(50 + p / 2) end)
+  local e = build_into(kind, out, paths, nil, pw ~= "" and pw or nil, {}, function(p) at(50 + p / 2) end)
   done(e)
   fs.remove("dir_all", Url(tmp))
   if e then
@@ -616,6 +637,7 @@ end
 return {
   stem = stem,
   numbered = numbered,
+  shared_root = shared_root,
   kind_of = kind_of,
   is_single = is_single,
   junk_excludes = junk_excludes,

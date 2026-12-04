@@ -131,6 +131,9 @@ What this does not protect against:
   you are still in that folder on the same file: if you moved on, it stays where you are.
 - Compress and extract clear the selection once they start (not when you cancel the name
   prompt), so `d` on the new archive deletes that archive, not the files that went into it.
+- Files from the folder you are in go in under their own names. A selection kept across
+  folders is stored relative to the folder that holds them all and the one you are in, as
+  Yazi's own compress does: `src/b.txt` and `in/new.txt`, so two `n.txt` never clash.
 - Finder litter inside the folders you compress (`.DS_Store`, `._name`, `Icon\r`) is left
   out. A file of that name you select yourself still goes in.
 - `plugin zipfs extract` unpacks the selected archives (or the hovered one) beside them,

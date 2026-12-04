@@ -324,6 +324,13 @@ do
   end
   eq("numbered zip", P.numbered("folder.zip", 1), "folder_1.zip")
   eq("numbered tar.gz", P.numbered("a.b.tar.gz", 2), "a.b_2.tar.gz")
+  eq("root: picks here", P.shared_root("/w/in", { "/w/in/a", "/w/in/b" }), "/w/in")
+  eq("root: picks below here", P.shared_root("/w", { "/w/in/a", "/w/src/b" }), "/w")
+  eq("root: picks beside here", P.shared_root("/w/out", { "/w/src/b" }), "/w")
+  eq("root: two folders, same name", P.shared_root("/w/out", { "/w/a/n", "/w/b/n" }), "/w")
+  eq("root: prefix is not a parent", P.shared_root("/w/in", { "/w/inbox/a" }), "/w")
+  eq("root: up to /", P.shared_root("/w", { "/x/a" }), "")
+  eq("root: no here", P.shared_root(nil, { "/t/a", "/t/b" }), "/t")
   eq("junk all", table.concat(P.junk_excludes { "/a/folder" }, ","), ".DS_Store,._*,Icon\r")
   eq("junk picked", table.concat(P.junk_excludes { "/a/folder", "/a/.DS_Store", "/a/._x" }, ","), "Icon\r")
 end
