@@ -322,8 +322,8 @@ do
   } do
     eq("is_single " .. name, P.is_single(name), want)
   end
-  eq("numbered zip", P.numbered("folder.zip", 1), "folder (1).zip")
-  eq("numbered tar.gz", P.numbered("a.b.tar.gz", 2), "a.b (2).tar.gz")
+  eq("numbered zip", P.numbered("folder.zip", 1), "folder_1.zip")
+  eq("numbered tar.gz", P.numbered("a.b.tar.gz", 2), "a.b_2.tar.gz")
   eq("junk all", table.concat(P.junk_excludes { "/a/folder" }, ","), ".DS_Store,._*,Icon\r")
   eq("junk picked", table.concat(P.junk_excludes { "/a/folder", "/a/.DS_Store", "/a/._x" }, ","), "Icon\r")
 end

@@ -824,11 +824,11 @@ pack_compress_numbered() {
 	emit reveal "$WORK/in/folder"
 	wait_until on_screen "folder"
 	emit plugin zipfs compress
-	expect "offers a free name" wait_until on_screen "folder (1).zip"
+	expect "offers a free name" wait_until on_screen "folder_1.zip"
 	keys Enter
-	expect "the cursor goes to it, no placeholder on the way" lands_on "folder (1).zip"
-	expect "folder (1).zip made" has "$WORK/in/folder (1).zip" folder/sub/n.txt
-	rm -f "$WORK/in/folder (1).zip"
+	expect "the cursor goes to it, no placeholder on the way" lands_on "folder_1.zip"
+	expect "folder_1.zip made" has "$WORK/in/folder_1.zip" folder/sub/n.txt
+	rm -f "$WORK/in/folder_1.zip"
 }
 
 # Moving on while compress runs: the cursor stays where you put it.
@@ -912,7 +912,7 @@ pack_compress_selected() {
 	expect "keep.txt in it" has "$WORK/src/src.zip" keep.txt
 	expect "nothing else" test "$(7zz l -ba "$WORK/src/src.zip" | wc -l)" -eq 2
 	expect "the cursor goes to it" wait_until hovering "src.zip"
-	emit plugin zipfs compress # still selected: offered "src (1).zip", else "src.zip.zip"
+	emit plugin zipfs compress # still selected: offered "src_1.zip", else "src.zip.zip"
 	expect "the selection is cleared" wait_until on_screen "src.zip.zip"
 	cancel
 	expect "the prompt closes" wait_until not on_screen "Create archive:"
@@ -923,7 +923,7 @@ pack_overwrite() {
 	emit reveal "$WORK/in/folder"
 	emit plugin zipfs compress
 	wait_until on_screen "Create archive:"
-	keys C-u "folder.zip" Enter # the offered name is "folder (1).zip"
+	keys C-u "folder.zip" Enter # the offered name is "folder_1.zip"
 	expect "asks before overwriting" wait_until on_screen "Overwrite folder.zip?"
 	local before
 	before=$(sum "$WORK/in/folder.zip")
@@ -959,7 +959,7 @@ pack_compress_temp_taken() {
 	keys Enter
 	expect "folder.zip made" wait_until has "$WORK/in/folder.zip" folder/sub/n.txt
 	expect "the existing temp untouched" test "$(cat "$WORK/in/folder.zip.zipfs.tmp")" = "not ours"
-	expect "no other temp file left" not ls "$WORK/in/folder.zip (1).zipfs.tmp" 2>/dev/null
+	expect "no other temp file left" not ls "$WORK/in/folder.zip_1.zipfs.tmp" 2>/dev/null
 	expect "the cursor goes to it" lands_on "folder.zip"
 	rm -f "$WORK/in/folder.zip.zipfs.tmp"
 }
@@ -999,7 +999,7 @@ pack_extract_selected() {
 	emit reveal "$WORK/book.epub"
 	emit toggle
 	emit plugin zipfs extract
-	expect "first selected extracted" wait_until test -d "$WORK/work (1)"
+	expect "first selected extracted" wait_until test -d "$WORK/work_1"
 	expect "second selected extracted" wait_until test -d "$WORK/book"
 	expect "the cursor goes to the last one" lands_on "book"
 	emit plugin zipfs compress # still selected: offered "<folder>.zip", else "book.zip"
@@ -1007,7 +1007,7 @@ pack_extract_selected() {
 	cancel
 	expect "the prompt closes" wait_until not on_screen "Create archive:"
 	emit escape --select
-	rm -rf "$WORK/work (1)" "$WORK/book"
+	rm -rf "$WORK/work_1" "$WORK/book"
 }
 
 pack_extract_single() {
@@ -1015,8 +1015,8 @@ pack_extract_single() {
 	emit reveal "$WORK/in/folder.zip"
 	wait_until on_screen "folder.zip"
 	emit plugin zipfs extract
-	expect "one item: just that, under a free name" wait_until test -f "$WORK/in/folder (1)/sub/n.txt"
-	expect "the cursor goes to it" lands_on "folder (1)"
+	expect "one item: just that, under a free name" wait_until test -f "$WORK/in/folder_1/sub/n.txt"
+	expect "the cursor goes to it" lands_on "folder_1"
 }
 
 pack_extract_macos() {
@@ -1034,8 +1034,8 @@ pack_extract_tarzst() {
 	emit reveal "$WORK/work.tar.zst"
 	wait_until on_screen "work.tar.zst"
 	emit plugin zipfs extract
-	expect "compressed tar extracted" wait_until test -f "$WORK/work (1)/d/a.txt"
-	expect "the cursor goes to it" lands_on "work (1)"
+	expect "compressed tar extracted" wait_until test -f "$WORK/work_1/d/a.txt"
+	expect "the cursor goes to it" lands_on "work_1"
 }
 
 # The README's opener: `o` on an archive runs `ya emit plugin zipfs extract`.
@@ -1044,8 +1044,8 @@ pack_extract_opener() {
 	emit reveal "$WORK/work.tar"
 	wait_until on_screen "work.tar"
 	emit open
-	expect "extracted through the opener" wait_until test -f "$WORK/work (2)/d/a.txt"
-	expect "the cursor goes to it" lands_on "work (2)"
+	expect "extracted through the opener" wait_until test -f "$WORK/work_2/d/a.txt"
+	expect "the cursor goes to it" lands_on "work_2"
 }
 
 # A file the opener sends to extract that zipfs doesn't unpack by its name (a pptx is a zip

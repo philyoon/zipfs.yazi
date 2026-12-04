@@ -121,8 +121,8 @@ What this does not protect against:
 - `plugin zipfs compress` packs the selected files (or the hovered one) into a new archive
   beside them. It asks for the name, `.zip` by default; the extension picks the format: zip,
   7z, tar, tar.gz, tar.bz2, tar.xz or tar.zst. `plugin zipfs -- compress 7z` starts with
-  `.7z` instead. A name that is taken is offered with a number (`folder (1).zip`); a file
-  you name that exists is replaced only after you confirm.
+  `.7z` instead. A name that is taken is offered with a number, as Yazi numbers pastes
+  (`folder_1.zip`); a file you name that exists is replaced only after you confirm.
 - `plugin zipfs -- compress --encrypt` asks for a password (twice) and encrypts the zip
   (AES-256) or 7z (file names too).
 - When compress, extract or save-as is done, the cursor goes to what it made, but only if
@@ -134,8 +134,8 @@ What this does not protect against:
 - `plugin zipfs extract` unpacks the selected archives (or the hovered one) beside them,
   asking for the password when needed. An archive with a single top-level item yields just
   that item; one with more gets a folder named after the archive. Names already taken get
-  " (1)", " (2)", ... Finder metadata (`__MACOSX/`, `._name`) is left out. Files
-  compressed on their own (`.gz`, `.bz2`, `.xz`, `.zst`, `.lzma`, `.Z`) come out as the
+  `_1`, `_2`, ... as in Yazi's paste. Finder metadata (`__MACOSX/`, `._name`) is left out.
+  Files compressed on their own (`.gz`, `.bz2`, `.xz`, `.zst`, `.lzma`, `.Z`) come out as the
   file inside.
 - `plugin zipfs save-as` writes the hovered archive, or the one you are in, into a new one:
   any readable format (rar, iso, tar.gz, ...) into zip, 7z or a tar, with a new password,
@@ -152,7 +152,7 @@ What this does not protect against:
 [fzf](https://github.com/junegunn/fzf), at any depth, and goes to the one you pick.
 
 zip and 7z are made with `7zz`, tars with the system `tar` (7zz can't write zstd). Both
-build into a temporary `name.zipfs.tmp` first (`name (1).zipfs.tmp` if that is taken), so
+build into a temporary `name.zipfs.tmp` first (`name_1.zipfs.tmp` if that is taken), so
 you can see it grow and a failed run leaves nothing half-written. Quitting Yazi while one runs stops it
 and deletes the temporary file (or extract's temporary folder).
 

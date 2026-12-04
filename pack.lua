@@ -91,11 +91,12 @@ end
 
 local function exists(path) return fs.cha(Url(path)) ~= nil end
 
--- Archive name `name` numbered before its whole extension: ("a.tar.gz", 2) -> "a (2).tar.gz".
--- tar picks the compression from the end of the name, so "a.tar (2).gz" would not do.
+-- Archive name `name` numbered the way Yazi numbers a pasted name that is taken ("a_2.zip"),
+-- but before the whole extension: ("a.tar.gz", 2) -> "a_2.tar.gz". tar picks the
+-- compression from the end of the name, so Yazi's "a.tar_2.gz" would not do.
 local function numbered(name, n)
   local s = stem(name)
-  return string.format("%s (%d)%s", s, n, name:sub(#s + 1))
+  return string.format("%s_%d%s", s, n, name:sub(#s + 1))
 end
 
 -- Delete `path` (a temporary file or folder) if Yazi quits before the run is done. Quitting
@@ -115,8 +116,8 @@ rm -rf -- "$0") >/dev/null 2>&1 &]]
   return Command("sh"):arg({ "-c", script, path }):stdin(Command.PIPED):stdout(Command.NULL):stderr(Command.NULL):spawn()
 end
 
--- A name in `folder` that is free: `name`, else "name (1)", "name (2)", ... with the
--- extension kept at the end for files.
+-- A name in `folder` that is free: `name`, else "name_1", "name_2", ... as Yazi's paste
+-- numbers them, with the extension kept at the end for files.
 local function free_name(folder, name, is_dir)
   if not exists(folder .. "/" .. name) then
     return name
@@ -127,7 +128,7 @@ local function free_name(folder, name, is_dir)
     s, ext = s or name, s and ext or ""
   end
   for i = 1, 999 do
-    local candidate = string.format("%s (%d)%s", s, i, ext)
+    local candidate = string.format("%s_%d%s", s, i, ext)
     if not exists(folder .. "/" .. candidate) then
       return candidate
     end
@@ -246,11 +247,11 @@ end
 -- replacing it, and a failed run leaves nothing half-written. The temp is a visible
 -- "out.zipfs.tmp", so you can see it grow and tell who is writing it. One already there
 -- (another run, or a leftover) is never reused, as 7zz would add to it: a free
--- "out (1).zipfs.tmp" is taken instead.
+-- "out_1.zipfs.tmp" is taken instead.
 local function build_into(kind, out, paths, pw, excludes, on_percent)
   local tmp
   for i = 0, 999 do
-    tmp = string.format("%s%s.zipfs.tmp", out, i > 0 and string.format(" (%d)", i) or "")
+    tmp = string.format("%s%s.zipfs.tmp", out, i > 0 and "_" .. i or "")
     if not exists(tmp) then
       break
     end
