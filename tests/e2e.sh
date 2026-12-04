@@ -902,13 +902,17 @@ pack_compress_selected() {
 	emit toggle
 	emit plugin zipfs compress
 	expect "named after the folder" wait_until on_screen "src.zip"
+	keys Escape
+	wait_until not on_screen "Create archive:"
+	emit plugin zipfs compress # with the selection gone it would offer "keep.txt.zip"
+	expect "cancelling keeps the selection" wait_until on_screen "src.zip"
 	keys Enter
 	expect "b.txt in it" wait_until has "$WORK/src/src.zip" b.txt
 	expect "keep.txt in it" has "$WORK/src/src.zip" keep.txt
 	expect "nothing else" test "$(7zz l -ba "$WORK/src/src.zip" | wc -l)" -eq 2
 	expect "the cursor goes to it" wait_until hovering "src.zip"
 	emit plugin zipfs compress # still selected: offered "src (1).zip", else "src.zip.zip"
-	expect "the selection is kept" wait_until on_screen "src (1).zip"
+	expect "the selection is cleared" wait_until on_screen "src.zip.zip"
 	keys Escape
 	emit escape --select
 }
@@ -996,6 +1000,9 @@ pack_extract_selected() {
 	expect "first selected extracted" wait_until test -d "$WORK/work (1)"
 	expect "second selected extracted" wait_until test -d "$WORK/book"
 	expect "the cursor goes to the last one" lands_on "book"
+	emit plugin zipfs compress # still selected: offered "<folder>.zip", else "book.zip"
+	expect "the selection is cleared" wait_until on_screen "book.zip"
+	keys Escape
 	emit escape --select
 	rm -rf "$WORK/work (1)" "$WORK/book"
 }

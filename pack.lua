@@ -347,6 +347,8 @@ local function compress(job)
   if exists(out) and not confirm("Overwrite " .. base(out) .. "?") then
     return
   end
+  -- The selection is used up: kept, `d` on the new archive would delete what went into it.
+  ya.emit("escape", { select = true })
   local before = place()
   local at, done = new_task("Compress " .. base(out), kind ~= "tar") -- tar runs show no progress
   local e = build_into(kind, out, t.paths, pw, junk_excludes(t.paths), at)
@@ -435,6 +437,7 @@ local function extract(_, cmds)
   if none and open_instead() then
     return
   end
+  ya.emit("escape", { select = true }) -- used up, as in compress
   local before, made = place(), nil
   local lines, worst, skipped = {}, nil, 0
   local function report(msg, level, path)
