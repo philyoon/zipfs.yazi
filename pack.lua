@@ -244,7 +244,7 @@ local function build(kind, out, name, paths, here, pw, excludes, on_percent)
     for _, x in ipairs(excludes) do
       cmd:arg { "--exclude", x } -- GNU tar wants these before the files
     end
-    cmd:arg { "-C", root }:arg(rel)
+    cmd:arg({ "-C", root }):arg(rel)
     return spawn(cmd)
   end
   local args = { "a", "-t" .. kind, "-sccUTF-8" }
