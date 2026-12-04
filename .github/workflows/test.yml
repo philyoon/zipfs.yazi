@@ -10,7 +10,7 @@ jobs:
   unit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install Lua
         run: sudo apt-get update && sudo apt-get install -y lua5.4
       - name: Unit tests
@@ -38,7 +38,7 @@ jobs:
       YAZI_VERSION: v26.9.1
       SEVENZIP_VERSION: "26.05"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install tmux, zstd and fzf
         run: |
