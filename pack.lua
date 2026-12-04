@@ -62,6 +62,20 @@ end
 
 local function exists(path) return fs.cha(Url(path)) ~= nil end
 
+-- Delete `path` (a temporary file or folder) if Yazi quits before the run is done. Quitting
+-- kills 7zz or tar but never resumes this plugin, so its own cleanup doesn't run. A
+-- detached shell waits on a pipe from Yazi; the pipe closes when Yazi exits, however it
+-- exits, and when the returned handle is garbage collected. Keep the handle in a local
+-- until the temp is renamed away or removed: its rm then finds nothing.
+-- (fd 3: a background job of a non-interactive sh gets /dev/null as stdin.)
+local function remove_on_exit(path)
+  local script = [[exec 3<&0
+(trap 'rm -rf -- "$0"; exit' HUP TERM
+while read -r _; do :; done <&3
+rm -rf -- "$0") >/dev/null 2>&1 &]]
+  return Command("sh"):arg({ "-c", script, path }):stdin(Command.PIPED):stdout(Command.NULL):stderr(Command.NULL):spawn()
+end
+
 -- A name in `folder` that is free: `name`, else "name (1)", "name (2)", ... with the
 -- extension kept at the end for files.
 local function free_name(folder, name, is_dir)
@@ -179,6 +193,7 @@ end
 -- replacing it, and a failed run leaves nothing half-written.
 local function build_into(kind, out, paths, pw, excludes, on_percent)
   local tmp = string.format("%s/.zipfs-%d%d-%s", dir(out), os.time(), math.random(1e6), base(out))
+  local guard = remove_on_exit(tmp) -- held until this function returns
   local e = build(kind, tmp, paths, pw, excludes, on_percent)
   if not e then
     local ok, why = os.rename(tmp, out)
@@ -271,13 +286,15 @@ end
 
 -- Extract all of `archive` into a new temporary folder beside `near`. `meta` keeps Finder
 -- metadata (__MACOSX/, ._name), which is otherwise left out as it is hidden when browsing.
--- Returns the folder and its items, or nil and an error.
+-- Returns the folder, its items and a remove_on_exit handle to hold while the folder is
+-- in use, or nil and an error.
 local function unpack_to(archive, near, meta, on_percent)
   local src, e = source(archive) -- a compressed tar is decompressed into the cache first
   if not src then
     return nil, e
   end
   local tmp = string.format("%s/.zipfs-extract-%d%d", dir(near), os.time(), math.random(1e6))
+  local guard = remove_on_exit(tmp)
   local args = { "x", "-y", "-sccUTF-8", "-o" .. tmp }
   if not meta then
     args[#args + 1] = "-xr!__MACOSX"
@@ -290,14 +307,14 @@ local function unpack_to(archive, near, meta, on_percent)
     fs.remove("dir_all", Url(tmp))
     return nil, e
   end
-  return tmp, fs.read_dir(Url(tmp), { resolve = true }) or {}
+  return tmp, fs.read_dir(Url(tmp), { resolve = true }) or {}, guard
 end
 
 -- Unpack `archive` next to itself. An archive with one top-level item yields just that
 -- item, one with more gets a folder named after it. Returns the message and its level.
 local function unpack(archive)
   local at, done = new_task("Extract " .. base(archive), true)
-  local tmp, items = unpack_to(archive, archive, false, at)
+  local tmp, items, guard = unpack_to(archive, archive, false, at) -- guard: held until tmp is gone
   done(not tmp and items or nil)
   if not tmp then
     return "Could not extract " .. base(archive) .. ": " .. tostring(items), "error"
@@ -441,7 +458,7 @@ local function save_as(_, cmds)
   end
   -- Unpacking is the first half of the progress bar, packing the second.
   local at, done = new_task("Save " .. base(out), true)
-  local tmp, items = unpack_to(archive, out, true, function(p) at(p / 2) end)
+  local tmp, items, guard = unpack_to(archive, out, true, function(p) at(p / 2) end) -- guard: held until tmp is gone
   if not tmp then
     done(items)
     return finish("Could not save " .. base(out) .. ": " .. tostring(items), "error")
