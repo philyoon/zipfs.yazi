@@ -834,6 +834,7 @@ pack_quit_mid_compress() {
 	wait_until on_screen "Create archive:"
 	keys Enter
 	expect "the temp file is being written" wait_until temp_left
+	expect "Yazi lists it while it grows" wait_until on_screen "big.bin.zip.part"
 	keys q
 	expect "asks about the running task" wait_until on_screen "quit anyway?"
 	keys y
