@@ -941,6 +941,28 @@ pack_compress_yank_warns() {
 	emit escape --select
 }
 
+# A selection kept across folders goes into an archive in the folder you are in, each item
+# under its own name.
+pack_compress_across() {
+	mkdir -p "$WORK/xsel"
+	emit reveal "$WORK/src/b.txt"
+	wait_until hovering "b.txt"
+	emit toggle
+	emit reveal "$WORK/in/new.txt"
+	wait_until hovering "new.txt"
+	emit toggle
+	emit cd "$WORK/xsel"
+	emit plugin zipfs compress
+	expect "named after this folder" wait_until on_screen "xsel.zip"
+	keys Enter
+	expect "b.txt in it" wait_until has "$WORK/xsel/xsel.zip" b.txt
+	expect "new.txt in it" has "$WORK/xsel/xsel.zip" new.txt
+	expect "nothing else" test "$(7zz l -ba "$WORK/xsel/xsel.zip" | wc -l)" -eq 2
+	expect "the cursor goes to it" lands_on "xsel.zip"
+	expect "the sources stay" test -e "$WORK/src/b.txt" -a -e "$WORK/in/new.txt"
+	rm -rf "$WORK/xsel"
+}
+
 pack_overwrite() {
 	emit reveal "$WORK/in/folder"
 	emit plugin zipfs compress
@@ -1193,7 +1215,7 @@ ALL="zip_browse zip_preview zip_copy_out zip_paste_in zip_paste_folder zip_overw
 	legacy_off_by_default legacy_browse legacy_save_back legacy_rename legacy_delete legacy_tar \
 	sevenz_browse sevenz_edit tar_browse targz_browse tarzst_browse targz_read_only \
 	epub_browse macos_hidden macos_rename macos_delete test_ok test_inside test_damaged \
-	pack_compress_zip pack_compress_numbered pack_compress_moved_on pack_compress_task pack_quit_mid_compress pack_compress_selected pack_compress_yank_warns pack_overwrite pack_compress_tarzst pack_compress_temp_taken pack_compress_encrypted pack_extract_folder \
+	pack_compress_zip pack_compress_numbered pack_compress_moved_on pack_compress_task pack_quit_mid_compress pack_compress_selected pack_compress_yank_warns pack_compress_across pack_overwrite pack_compress_tarzst pack_compress_temp_taken pack_compress_encrypted pack_extract_folder \
 	pack_extract_selected pack_extract_single pack_extract_macos pack_extract_tarzst pack_extract_opener pack_extract_opens_other pack_extract_encrypted \
 	pack_compress_junk pack_extract_gz cache_private saveas_convert saveas_add_password saveas_remove_password find_entry \
 	enc_zip_enter enc_leave_locks enc_zip_paste enc_zip_save_back enc_7z_enter enc_7z_edit \
