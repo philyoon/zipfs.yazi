@@ -67,7 +67,7 @@ local function exists(path) return fs.cha(Url(path)) ~= nil end
 -- detached shell waits on a pipe from Yazi; the pipe closes when Yazi exits, however it
 -- exits, and when the returned handle is garbage collected. Keep the handle in a local
 -- until the temp is renamed away or removed. A line written to it makes the shell exit
--- without deleting: build_into does that, since its "x.zip.part" can be the next run's
+-- without deleting: build_into does that, since its "x.zip.zipfs.tmp" can be the next run's
 -- name by the time a late garbage collection closes the pipe. Extract's folder names are
 -- random, so there the late rm finds nothing.
 -- (fd 3: a background job of a non-interactive sh gets /dev/null as stdin.)
@@ -174,7 +174,7 @@ end
 -- `pw` encrypts a zip (AES-256) or 7z (names too). Returns nil or an error.
 local function build(kind, out, name, paths, pw, excludes, on_percent)
   if kind == "tar" then
-    -- The flag comes from the final name: tar -a would read it from out's ".part".
+    -- The flag comes from the final name: tar -a would read it from out's ".tmp".
     local cmd = Command("tar"):arg({ "-cf", out }):env("COPYFILE_DISABLE", "1") -- no ._ files on macOS
     if tar_flag(name) then
       cmd:arg(tar_flag(name))
@@ -208,10 +208,17 @@ end
 
 -- Build beside `out` and rename over it: 7zz would add to an existing archive instead of
 -- replacing it, and a failed run leaves nothing half-written. The temp is a visible
--- "out.part", so you can see it grow. One that is already there is never reused: it may
--- be a Firefox download, and 7zz would add to it; a free "out (1).part" is taken instead.
+-- "out.zipfs.tmp", so you can see it grow and tell who is writing it. One already there
+-- (another run, or a leftover) is never reused, as 7zz would add to it: a free
+-- "out (1).zipfs.tmp" is taken instead.
 local function build_into(kind, out, paths, pw, excludes, on_percent)
-  local tmp = dir(out) .. "/" .. free_name(dir(out), base(out) .. ".part", false)
+  local tmp
+  for i = 0, 999 do
+    tmp = string.format("%s%s.zipfs.tmp", out, i > 0 and string.format(" (%d)", i) or "")
+    if not exists(tmp) then
+      break
+    end
+  end
   local guard = remove_on_exit(tmp)
   local e = build(kind, tmp, base(out), paths, pw, excludes, on_percent)
   if not e then

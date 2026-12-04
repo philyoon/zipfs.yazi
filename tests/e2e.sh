@@ -801,7 +801,7 @@ pack_compress_zip() {
 	expect "asks for the name" wait_until on_screen "Create archive:"
 	keys Enter
 	expect "folder.zip made" wait_until has "$WORK/in/folder.zip" folder/sub/n.txt
-	expect "no temp file left" not ls "$WORK"/in/*.part 2>/dev/null
+	expect "no temp file left" not ls "$WORK"/in/*.zipfs.tmp 2>/dev/null
 }
 
 # Each run is a job in Yazi's task list (w); a failed one stays there with the reason.
@@ -824,7 +824,7 @@ pack_compress_task() {
 
 # Quitting Yazi while compress runs kills 7zz; the half-written temp file goes too.
 pack_quit_mid_compress() {
-	temp_left() { test -e "$WORK/quit/big.bin.zip.part"; }
+	temp_left() { test -e "$WORK/quit/big.bin.zip.zipfs.tmp"; }
 	mkdir -p "$WORK/quit"
 	head -c 1500000000 /dev/urandom >"$WORK/quit/big.bin" # random: 7zz can't shrink it, so it takes seconds
 	emit cd "$WORK/quit"
@@ -834,7 +834,7 @@ pack_quit_mid_compress() {
 	wait_until on_screen "Create archive:"
 	keys Enter
 	expect "the temp file is being written" wait_until temp_left
-	expect "Yazi lists it while it grows" wait_until on_screen "big.bin.zip.part"
+	expect "Yazi lists it while it grows" wait_until on_screen "big.bin.zip.zipfs.tmp"
 	keys q
 	expect "asks about the running task" wait_until on_screen "quit anyway?"
 	keys y
@@ -888,9 +888,9 @@ pack_compress_tarzst() {
 	expect "really zstd" zstd -tq "$WORK/in/folder.tar.zst" # tar -tf reads a plain tar too
 }
 
-# The temp file is a visible name.part; one already there (a Firefox download, say) is left alone.
-pack_compress_part_taken() {
-	echo "not ours" >"$WORK/in/folder.zip.part"
+# The temp file is a visible name.zipfs.tmp; one already there (another run, a leftover) is left alone.
+pack_compress_temp_taken() {
+	echo "not ours" >"$WORK/in/folder.zip.zipfs.tmp"
 	rm -f "$WORK/in/folder.zip"
 	emit cd "$WORK/in"
 	emit reveal "$WORK/in/folder"
@@ -899,9 +899,9 @@ pack_compress_part_taken() {
 	wait_until on_screen "Create archive:"
 	keys Enter
 	expect "folder.zip made" wait_until has "$WORK/in/folder.zip" folder/sub/n.txt
-	expect "the existing .part untouched" test "$(cat "$WORK/in/folder.zip.part")" = "not ours"
-	expect "no other temp file left" not ls "$WORK/in/folder.zip (1).part" 2>/dev/null
-	rm -f "$WORK/in/folder.zip.part"
+	expect "the existing temp untouched" test "$(cat "$WORK/in/folder.zip.zipfs.tmp")" = "not ours"
+	expect "no other temp file left" not ls "$WORK/in/folder.zip (1).zipfs.tmp" 2>/dev/null
+	rm -f "$WORK/in/folder.zip.zipfs.tmp"
 }
 
 pack_compress_encrypted() {
@@ -1094,7 +1094,7 @@ ALL="zip_browse zip_preview zip_copy_out zip_paste_in zip_paste_folder zip_overw
 	legacy_off_by_default legacy_browse legacy_save_back legacy_rename legacy_delete legacy_tar \
 	sevenz_browse sevenz_edit tar_browse targz_browse tarzst_browse targz_read_only \
 	epub_browse macos_hidden macos_rename macos_delete test_ok test_inside test_damaged \
-	pack_compress_zip pack_compress_task pack_quit_mid_compress pack_compress_selected pack_overwrite pack_compress_tarzst pack_compress_part_taken pack_compress_encrypted pack_extract_folder \
+	pack_compress_zip pack_compress_task pack_quit_mid_compress pack_compress_selected pack_overwrite pack_compress_tarzst pack_compress_temp_taken pack_compress_encrypted pack_extract_folder \
 	pack_extract_selected pack_extract_single pack_extract_macos pack_extract_tarzst pack_extract_opener pack_extract_opens_other pack_extract_encrypted \
 	pack_compress_junk pack_extract_gz cache_private saveas_convert saveas_add_password saveas_remove_password find_entry \
 	enc_zip_enter enc_leave_locks enc_zip_paste enc_zip_save_back enc_7z_enter enc_7z_edit \
