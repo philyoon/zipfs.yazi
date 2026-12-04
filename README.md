@@ -144,7 +144,7 @@ What this does not protect against:
   replaces it, which is how you change its password.
 - Each of these runs is a job in Yazi's task list (`w`), with its progress in the status
   bar; making a tar shows none. A failed run stays in the list with the reason.
-  Cancelling one there doesn't stop it: Yazi 26.9.1 doesn't tell plugins.
+  Cancelling one there doesn't stop it (see [Limits](#limits)).
 
 ### Find
 
@@ -306,6 +306,9 @@ archive shows as before.
   very large archives (tens of thousands of entries) will feel slower.
 - Solid 7z and rar archives decompress everything before a file to reach it, so previews
   in big solid archives are slow.
+- Cancelling a compress, extract or save-as in Yazi's task list (`w`) doesn't stop it: Yazi
+  26.9.1 doesn't tell plugins, so 7zz runs on and the result still appears. To stop one,
+  quit Yazi: that stops 7zz and deletes the temporary file.
 
 ## Development
 
