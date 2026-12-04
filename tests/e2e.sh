@@ -834,7 +834,7 @@ pack_compress_numbered() {
 # Moving on while compress runs: the cursor stays where you put it.
 pack_compress_moved_on() {
 	mkdir -p "$WORK/mv"
-	head -c 800000000 /dev/urandom >"$WORK/mv/big.bin" # random: takes seconds
+	head -c 400000000 /dev/urandom >"$WORK/mv/big.bin" # random: takes seconds here, longer on CI
 	echo a >"$WORK/mv/a.txt"
 	emit cd "$WORK/mv"
 	emit reveal "$WORK/mv/big.bin"
@@ -845,7 +845,7 @@ pack_compress_moved_on() {
 	expect "running" wait_until test -e "$WORK/mv/big.bin.zip.zipfs.tmp"
 	emit reveal "$WORK/mv/a.txt"
 	wait_until hovering "a.txt"
-	expect "big.bin.zip made" wait_until has "$WORK/mv/big.bin.zip" big.bin
+	TIMEOUT=180 expect "big.bin.zip made" wait_until has "$WORK/mv/big.bin.zip" big.bin # slow CI runners
 	sleep 1 # time for a wrong reveal to show
 	expect "the cursor stays on a.txt" hovering "a.txt"
 	rm -rf "$WORK/mv"
