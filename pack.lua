@@ -3,8 +3,15 @@
 --- write zstd, and tar picks the compression from the name). Loaded only by these commands.
 
 local state = require(".state")
-local SCHEME, DOMAIN, targets, get_password, set_password, current_archive, place =
-  state.SCHEME, state.DOMAIN, state.targets, state.get_password, state.set_password, state.current_archive, state.place
+local SCHEME, DOMAIN, targets, get_password, set_password, current_archive, place, listed =
+  state.SCHEME,
+  state.DOMAIN,
+  state.targets,
+  state.get_password,
+  state.set_password,
+  state.current_archive,
+  state.place,
+  state.listed
 local core = require(".core")
 local FORMATS, format_of, exec, err, source, index, collect, with_progress =
   core.FORMATS, core.format_of, core.exec, core.err, core.source, core.index, core.collect, core.with_progress
@@ -51,8 +58,21 @@ local function dir(path) return path:match("^(.*)/[^/]+$") or "." end
 -- Go to `path`, what a run made, if you are still where `before` (from place()) says: the
 -- folder it is in, on the same file. A run can take minutes, and moving the cursor after
 -- you moved on could make your next key act on the wrong file.
+--
+-- It waits (up to 3 s) until the folder lists `path`: revealing a file Yazi hasn't seen yet
+-- adds a placeholder (0B, -?????????) at the bottom, so the cursor would jump down and
+-- back once the watcher brings in the real entry.
 local function reveal_if_still(before, path)
-  if path and place() == before and before:match("^[^\n]*") == dir(path) then
+  if not path or before:match("^[^\n]*") ~= dir(path) then
+    return
+  end
+  for _ = 1, 60 do
+    if listed(path) then
+      break
+    end
+    ya.sleep(0.05)
+  end
+  if place() == before then
     ya.emit("reveal", { Url(path) })
   end
 end

@@ -115,6 +115,17 @@ end)
 
 local cwd_url = ya.sync(function() return tostring(cx.active.current.cwd) end)
 
+-- Whether the folder you are in lists `path` yet (Yazi's watcher adds new files a moment
+-- after they appear).
+local listed = ya.sync(function(_, path)
+  for _, f in ipairs(cx.active.current.files) do
+    if tostring(f.url) == path then
+      return true
+    end
+  end
+  return false
+end)
+
 -- Where you are: the folder and the hovered file, as one string to compare.
 local place = ya.sync(function()
   local cur = cx.active.current
@@ -152,5 +163,6 @@ return {
   current_archive = current_archive,
   cwd_url = cwd_url,
   place = place,
+  listed = listed,
   targets = targets,
 }

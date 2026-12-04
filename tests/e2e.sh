@@ -174,6 +174,18 @@ screen() { tmux -L "$SOCK" capture-pane -p -t e2e; }
 keys() { tmux -L "$SOCK" send-keys -t e2e "$@"; }
 on_screen() { screen | grep -qF -- "$1"; }
 hovering() { screen | tail -1 | grep -qF -- "$1"; } # the status bar names the hovered file
+# Watch the status bar until exactly "$1" is hovered; fail if a placeholder entry (a file
+# revealed before Yazi listed it: 0B, -?????????) is hovered on the way. Every test whose
+# run ends in a reveal waits for it, or it would land in the next test.
+lands_on() {
+	local end=$((SECONDS + TIMEOUT)) s
+	while [ "$SECONDS" -lt "$end" ]; do
+		s=$(screen | tail -1)
+		case $s in *'?????????'*) return 1 ;; *" $1 "*) return 0 ;; esac
+		sleep 0.05
+	done
+	return 1
+}
 # mount ARCHIVE [INNER] -> the URL of INNER inside ARCHIVE. In ":N:1", N says how many
 # trailing path components are inside the archive (without it the whole path is taken as
 # the archive itself), and 1 that the last of them is the file's name.
@@ -803,6 +815,7 @@ pack_compress_zip() {
 	keys Enter
 	expect "folder.zip made" wait_until has "$WORK/in/folder.zip" folder/sub/n.txt
 	expect "no temp file left" not ls "$WORK"/in/*.zipfs.tmp 2>/dev/null
+	expect "the cursor goes to it" lands_on "folder.zip"
 }
 
 # A name that is taken is offered with a number, so Enter never replaces an archive.
@@ -813,8 +826,8 @@ pack_compress_numbered() {
 	emit plugin zipfs compress
 	expect "offers a free name" wait_until on_screen "folder (1).zip"
 	keys Enter
-	expect "folder (1).zip made" wait_until has "$WORK/in/folder (1).zip" folder/sub/n.txt
-	expect "the cursor goes to it" wait_until hovering "folder (1).zip"
+	expect "the cursor goes to it, no placeholder on the way" lands_on "folder (1).zip"
+	expect "folder (1).zip made" has "$WORK/in/folder (1).zip" folder/sub/n.txt
 	rm -f "$WORK/in/folder (1).zip"
 }
 
@@ -913,6 +926,7 @@ pack_overwrite() {
 	expect "replaced, not added to" wait_until has "$WORK/in/folder.zip" folder/more.txt
 	rm "$WORK/in/folder/more.txt"
 	expect "one copy of each file" test "$(7zz l -ba "$WORK/in/folder.zip" | grep -c 'n.txt$')" = 1
+	expect "the cursor goes to it" lands_on "folder.zip"
 }
 
 pack_compress_tarzst() {
@@ -924,6 +938,7 @@ pack_compress_tarzst() {
 	expect "folder.tar.zst made" wait_until listed
 	expect "no AppleDouble files" not eval 'tar -tf "$WORK/in/folder.tar.zst" | grep -q "/\._"'
 	expect "really zstd" zstd -tq "$WORK/in/folder.tar.zst" # tar -tf reads a plain tar too
+	expect "the cursor goes to it" lands_on "folder.tar.zst"
 }
 
 # The temp file is a visible name.zipfs.tmp; one already there (another run, a leftover) is left alone.
@@ -939,6 +954,7 @@ pack_compress_temp_taken() {
 	expect "folder.zip made" wait_until has "$WORK/in/folder.zip" folder/sub/n.txt
 	expect "the existing temp untouched" test "$(cat "$WORK/in/folder.zip.zipfs.tmp")" = "not ours"
 	expect "no other temp file left" not ls "$WORK/in/folder.zip (1).zipfs.tmp" 2>/dev/null
+	expect "the cursor goes to it" lands_on "folder.zip"
 	rm -f "$WORK/in/folder.zip.zipfs.tmp"
 }
 
@@ -954,6 +970,7 @@ pack_compress_encrypted() {
 	expect "new.txt.7z made, encrypted" wait_until eval '[ "$(field "$WORK/in/new.txt.7z" new.txt Encrypted)" = "+" ]'
 	opens_without_password() { 7zz l -ba "$1" </dev/null >/dev/null 2>&1; }
 	expect "names encrypted too" not opens_without_password "$WORK/in/new.txt.7z"
+	expect "the cursor goes to it" lands_on "new.txt.7z"
 }
 
 pack_extract_folder() {
@@ -965,7 +982,7 @@ pack_extract_folder() {
 	expect "several items: a folder named after it" wait_until test -f "$WORK/work/d/a.txt"
 	expect "with all of them" test "$(find "$WORK/work" -mindepth 1 -maxdepth 1 | wc -l)" -gt 1
 	expect "says so" wait_until on_screen "Extracted work.zip to work"
-	expect "the cursor goes to it" wait_until eval 'screen | tail -1 | grep -qE "[[:space:]]work[[:space:]]"'
+	expect "the cursor goes to it" lands_on "work"
 	expect "no temp folder left" not ls -d "$WORK"/.zipfs-* 2>/dev/null
 }
 
@@ -978,6 +995,7 @@ pack_extract_selected() {
 	emit plugin zipfs extract
 	expect "first selected extracted" wait_until test -d "$WORK/work (1)"
 	expect "second selected extracted" wait_until test -d "$WORK/book"
+	expect "the cursor goes to the last one" lands_on "book"
 	emit escape --select
 	rm -rf "$WORK/work (1)" "$WORK/book"
 }
@@ -988,6 +1006,7 @@ pack_extract_single() {
 	wait_until on_screen "folder.zip"
 	emit plugin zipfs extract
 	expect "one item: just that, under a free name" wait_until test -f "$WORK/in/folder (1)/sub/n.txt"
+	expect "the cursor goes to it" lands_on "folder (1)"
 }
 
 pack_extract_macos() {
@@ -998,6 +1017,7 @@ pack_extract_macos() {
 	expect "extracted" wait_until test -f "$WORK/finder/d2/x.txt"
 	expect "no __MACOSX" not test -e "$WORK/finder/__MACOSX"
 	expect "no ._ files" test -z "$(find "$WORK/finder" -name '._*')"
+	expect "the cursor goes to it" lands_on "finder"
 }
 
 pack_extract_tarzst() {
@@ -1005,6 +1025,7 @@ pack_extract_tarzst() {
 	wait_until on_screen "work.tar.zst"
 	emit plugin zipfs extract
 	expect "compressed tar extracted" wait_until test -f "$WORK/work (1)/d/a.txt"
+	expect "the cursor goes to it" lands_on "work (1)"
 }
 
 # The README's opener: `o` on an archive runs `ya emit plugin zipfs extract`.
@@ -1014,6 +1035,7 @@ pack_extract_opener() {
 	wait_until on_screen "work.tar"
 	emit open
 	expect "extracted through the opener" wait_until test -f "$WORK/work (2)/d/a.txt"
+	expect "the cursor goes to it" lands_on "work (2)"
 }
 
 # A file the opener sends to extract that zipfs doesn't unpack by its name (a pptx is a zip
@@ -1041,6 +1063,7 @@ pack_extract_encrypted() {
 	expect "extracted" wait_until test -f "$WORK/secret/note.txt"
 	expect "decrypted" grep -q "top secret" "$WORK/secret/note.txt"
 	expect "locked again" wait_until not cached "$WORK/secret.zip"
+	expect "the cursor goes to it" lands_on "secret"
 	rm -rf "$WORK/secret"
 }
 
@@ -1054,6 +1077,7 @@ pack_compress_junk() {
 	expect "junk.zip made" wait_until has "$WORK/junk.zip" junk/a.txt
 	expect "no .DS_Store" not eval '7zz l -ba "$WORK/junk.zip" | grep -q DS_Store'
 	expect "no ._ files" not has "$WORK/junk.zip" junk/._a.txt
+	expect "the cursor goes to it" lands_on "junk.zip"
 }
 
 pack_extract_gz() {
@@ -1063,6 +1087,7 @@ pack_extract_gz() {
 	emit plugin zipfs extract
 	expect "the file inside comes out" wait_until test -f "$WORK/note.txt"
 	expect "decompressed" grep -q "gzipped note" "$WORK/note.txt"
+	expect "the cursor goes to it" lands_on "note.txt"
 	rm -f "$WORK/note.txt" # enc_7z_enter looks for a note.txt on screen
 }
 
@@ -1082,6 +1107,7 @@ saveas_convert() {
 	keys Enter
 	expect "converted to 7z" wait_until has "$WORK/conv.7z" d/a.txt
 	expect "Korean names kept" has "$WORK/conv.7z" 한글폴더/파일.txt
+	expect "the cursor goes to it" lands_on "conv.7z"
 }
 
 saveas_add_password() {
@@ -1095,6 +1121,7 @@ saveas_add_password() {
 	wait_until on_screen "Password again"
 	keys sekrit Enter
 	expect "enc.zip encrypted" wait_until eval '[ "$(field "$WORK/enc.zip" keep.txt Encrypted)" = "+" ]'
+	expect "the cursor goes to it" lands_on "enc.zip"
 }
 
 saveas_remove_password() {
@@ -1113,6 +1140,7 @@ saveas_remove_password() {
 	opens() { 7zz e -so "$WORK/plain.zip" note.txt </dev/null 2>/dev/null | grep -q "top secret"; }
 	expect "plain.zip opens without a password" wait_until opens
 	expect "source locked again" wait_until not cached "$WORK/secret.zip"
+	expect "the cursor goes to it" lands_on "plain.zip"
 }
 
 find_entry() {
