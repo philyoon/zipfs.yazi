@@ -115,6 +115,12 @@ end)
 
 local cwd_url = ya.sync(function() return tostring(cx.active.current.cwd) end)
 
+-- Where you are: the folder and the hovered file, as one string to compare.
+local place = ya.sync(function()
+  local cur = cx.active.current
+  return tostring(cur.cwd) .. "\n" .. (cur.hovered and tostring(cur.hovered.url) or "")
+end)
+
 -- What `compress` and `extract` act on: the selected files, or else the hovered one. Paths
 -- are nil for anything that isn't a plain local file (inside an archive, say).
 local targets = ya.sync(function()
@@ -145,5 +151,6 @@ return {
   hovered = hovered,
   current_archive = current_archive,
   cwd_url = cwd_url,
+  place = place,
   targets = targets,
 }

@@ -173,6 +173,7 @@ emit() { ya_ emit-to "$ID" "$@" >/dev/null; }
 screen() { tmux -L "$SOCK" capture-pane -p -t e2e; }
 keys() { tmux -L "$SOCK" send-keys -t e2e "$@"; }
 on_screen() { screen | grep -qF -- "$1"; }
+hovering() { screen | tail -1 | grep -qF -- "$1"; } # the status bar names the hovered file
 # mount ARCHIVE [INNER] -> the URL of INNER inside ARCHIVE. In ":N:1", N says how many
 # trailing path components are inside the archive (without it the whole path is taken as
 # the archive itself), and 1 that the last of them is the file's name.
@@ -813,7 +814,28 @@ pack_compress_numbered() {
 	expect "offers a free name" wait_until on_screen "folder (1).zip"
 	keys Enter
 	expect "folder (1).zip made" wait_until has "$WORK/in/folder (1).zip" folder/sub/n.txt
+	expect "the cursor goes to it" wait_until hovering "folder (1).zip"
 	rm -f "$WORK/in/folder (1).zip"
+}
+
+# Moving on while compress runs: the cursor stays where you put it.
+pack_compress_moved_on() {
+	mkdir -p "$WORK/mv"
+	head -c 800000000 /dev/urandom >"$WORK/mv/big.bin" # random: takes seconds
+	echo a >"$WORK/mv/a.txt"
+	emit cd "$WORK/mv"
+	emit reveal "$WORK/mv/big.bin"
+	wait_until hovering "big.bin"
+	emit plugin zipfs compress
+	wait_until on_screen "Create archive:"
+	keys Enter
+	expect "running" wait_until test -e "$WORK/mv/big.bin.zip.zipfs.tmp"
+	emit reveal "$WORK/mv/a.txt"
+	wait_until hovering "a.txt"
+	expect "big.bin.zip made" wait_until has "$WORK/mv/big.bin.zip" big.bin
+	sleep 1 # time for a wrong reveal to show
+	expect "the cursor stays on a.txt" hovering "a.txt"
+	rm -rf "$WORK/mv"
 }
 
 # Each run is a job in Yazi's task list (w); a failed one stays there with the reason.
@@ -871,6 +893,10 @@ pack_compress_selected() {
 	expect "b.txt in it" wait_until has "$WORK/src/src.zip" b.txt
 	expect "keep.txt in it" has "$WORK/src/src.zip" keep.txt
 	expect "nothing else" test "$(7zz l -ba "$WORK/src/src.zip" | wc -l)" -eq 2
+	expect "the cursor goes to it" wait_until hovering "src.zip"
+	emit plugin zipfs compress # still selected: offered "src (1).zip", else "src.zip.zip"
+	expect "the selection is kept" wait_until on_screen "src (1).zip"
+	keys Escape
 	emit escape --select
 }
 
@@ -939,6 +965,7 @@ pack_extract_folder() {
 	expect "several items: a folder named after it" wait_until test -f "$WORK/work/d/a.txt"
 	expect "with all of them" test "$(find "$WORK/work" -mindepth 1 -maxdepth 1 | wc -l)" -gt 1
 	expect "says so" wait_until on_screen "Extracted work.zip to work"
+	expect "the cursor goes to it" wait_until eval 'screen | tail -1 | grep -qE "[[:space:]]work[[:space:]]"'
 	expect "no temp folder left" not ls -d "$WORK"/.zipfs-* 2>/dev/null
 }
 
@@ -1106,7 +1133,7 @@ ALL="zip_browse zip_preview zip_copy_out zip_paste_in zip_paste_folder zip_overw
 	legacy_off_by_default legacy_browse legacy_save_back legacy_rename legacy_delete legacy_tar \
 	sevenz_browse sevenz_edit tar_browse targz_browse tarzst_browse targz_read_only \
 	epub_browse macos_hidden macos_rename macos_delete test_ok test_inside test_damaged \
-	pack_compress_zip pack_compress_numbered pack_compress_task pack_quit_mid_compress pack_compress_selected pack_overwrite pack_compress_tarzst pack_compress_temp_taken pack_compress_encrypted pack_extract_folder \
+	pack_compress_zip pack_compress_numbered pack_compress_moved_on pack_compress_task pack_quit_mid_compress pack_compress_selected pack_overwrite pack_compress_tarzst pack_compress_temp_taken pack_compress_encrypted pack_extract_folder \
 	pack_extract_selected pack_extract_single pack_extract_macos pack_extract_tarzst pack_extract_opener pack_extract_opens_other pack_extract_encrypted \
 	pack_compress_junk pack_extract_gz cache_private saveas_convert saveas_add_password saveas_remove_password find_entry \
 	enc_zip_enter enc_leave_locks enc_zip_paste enc_zip_save_back enc_7z_enter enc_7z_edit \

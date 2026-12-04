@@ -3,8 +3,8 @@
 --- write zstd, and tar picks the compression from the name). Loaded only by these commands.
 
 local state = require(".state")
-local SCHEME, DOMAIN, targets, get_password, set_password, current_archive =
-  state.SCHEME, state.DOMAIN, state.targets, state.get_password, state.set_password, state.current_archive
+local SCHEME, DOMAIN, targets, get_password, set_password, current_archive, place =
+  state.SCHEME, state.DOMAIN, state.targets, state.get_password, state.set_password, state.current_archive, state.place
 local core = require(".core")
 local FORMATS, format_of, exec, err, source, index, collect, with_progress =
   core.FORMATS, core.format_of, core.exec, core.err, core.source, core.index, core.collect, core.with_progress
@@ -47,6 +47,15 @@ end
 
 local function base(path) return path:match("[^/]+$") end
 local function dir(path) return path:match("^(.*)/[^/]+$") or "." end
+
+-- Go to `path`, what a run made, if you are still where `before` (from place()) says: the
+-- folder it is in, on the same file. A run can take minutes, and moving the cursor after
+-- you moved on could make your next key act on the wrong file.
+local function reveal_if_still(before, path)
+  if path and place() == before and before:match("^[^\n]*") == dir(path) then
+    ya.emit("reveal", { Url(path) })
+  end
+end
 
 -- `name` without its archive extension: "a.tar.gz" -> "a", "a.zip" -> "a", "a.b" -> "a".
 local function stem(name)
@@ -318,6 +327,7 @@ local function compress(job)
   if exists(out) and not confirm("Overwrite " .. base(out) .. "?") then
     return
   end
+  local before = place()
   local at, done = new_task("Compress " .. base(out), kind ~= "tar") -- tar runs show no progress
   local e = build_into(kind, out, t.paths, pw, junk_excludes(t.paths), at)
   done(e)
@@ -325,6 +335,7 @@ local function compress(job)
     return notify("Could not create " .. base(out) .. ": " .. tostring(e), "error")
   end
   notify("Created " .. base(out))
+  reveal_if_still(before, out)
 end
 
 -- Extract all of `archive` into a new temporary folder beside `near`. `meta` keeps Finder
@@ -354,7 +365,8 @@ local function unpack_to(archive, near, meta, on_percent)
 end
 
 -- Unpack `archive` next to itself. An archive with one top-level item yields just that
--- item, one with more gets a folder named after it. Returns the message and its level.
+-- item, one with more gets a folder named after it. Returns the message, its level and
+-- the path of what it made.
 local function unpack(archive)
   local at, done = new_task("Extract " .. base(archive), true)
   local tmp, items, guard = unpack_to(archive, archive, false, at) -- guard: held until tmp is gone
@@ -374,7 +386,7 @@ local function unpack(archive)
     result = free_name(folder, stem(base(archive)), true)
     os.rename(tmp, folder .. "/" .. result)
   end
-  return "Extracted " .. base(archive) .. " to " .. result
+  return "Extracted " .. base(archive) .. " to " .. result, nil, folder .. "/" .. result
 end
 
 -- Yazi picks "Extract here" from a file's content (`file --mime-type`), zipfs from its name.
@@ -403,9 +415,11 @@ local function extract(_, cmds)
   if none and open_instead() then
     return
   end
+  local before, made = place(), nil
   local lines, worst, skipped = {}, nil, 0
-  local function report(msg, level)
+  local function report(msg, level, path)
     lines[#lines + 1] = msg
+    made = path or made
     if level == "error" or (level == "warn" and worst ~= "error") then
       worst = level
     end
@@ -436,6 +450,7 @@ local function extract(_, cmds)
   if #lines > 0 then
     notify(table.concat(lines, "\n"), worst)
   end
+  reveal_if_still(before, made) -- the last one made
 end
 
 -- `plugin zipfs save-as`: write the hovered archive, or the one you are in, into a new
@@ -500,6 +515,7 @@ local function save_as(_, cmds)
     require(".edit").settle(archive, idx, nil)
   end
   -- Unpacking is the first half of the progress bar, packing the second.
+  local before = place()
   local at, done = new_task("Save " .. base(out), true)
   local tmp, items, guard = unpack_to(archive, out, true, function(p) at(p / 2) end) -- guard: held until tmp is gone
   if not tmp then
@@ -524,6 +540,9 @@ local function save_as(_, cmds)
     set_password(archive, pw ~= "" and pw or nil) -- you are inside: keep it browsable
   end
   finish(out == archive and "Saved " .. base(out) or "Saved " .. base(archive) .. " as " .. base(out))
+  if out ~= archive then
+    reveal_if_still(before, out)
+  end
 end
 
 -- `plugin zipfs find`: pick any entry of the archive you are in with fzf, and go to it.

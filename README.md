@@ -125,6 +125,8 @@ What this does not protect against:
   you name that exists is replaced only after you confirm.
 - `plugin zipfs -- compress --encrypt` asks for a password (twice) and encrypts the zip
   (AES-256) or 7z (file names too).
+- When compress, extract or save-as is done, the cursor goes to what it made, but only if
+  you are still in that folder on the same file: if you moved on, it stays where you are.
 - Finder litter inside the folders you compress (`.DS_Store`, `._name`, `Icon\r`) is left
   out. A file of that name you select yourself still goes in.
 - `plugin zipfs extract` unpacks the selected archives (or the hovered one) beside them,
