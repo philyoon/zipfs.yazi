@@ -147,8 +147,9 @@ What this does not protect against:
 [fzf](https://github.com/junegunn/fzf), at any depth, and goes to the one you pick.
 
 zip and 7z are made with `7zz`, tars with the system `tar` (7zz can't write zstd). Both
-build into a temporary name first, so a failed run leaves nothing half-written. Quitting
-Yazi while one runs stops it and deletes the temporary file (or extract's temporary folder).
+build into a temporary `name.part` first (`name (1).part` if that is taken), so you can see
+it grow and a failed run leaves nothing half-written. Quitting Yazi while one runs stops it
+and deletes the temporary file (or extract's temporary folder).
 
 If a paste fails (for example the archive's folder is read-only), Yazi's task stays at
 "0% - 0B / 0B" instead of reporting an error. It does the same for a read-only plain folder.

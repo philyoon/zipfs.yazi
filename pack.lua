@@ -66,12 +66,15 @@ local function exists(path) return fs.cha(Url(path)) ~= nil end
 -- kills 7zz or tar but never resumes this plugin, so its own cleanup doesn't run. A
 -- detached shell waits on a pipe from Yazi; the pipe closes when Yazi exits, however it
 -- exits, and when the returned handle is garbage collected. Keep the handle in a local
--- until the temp is renamed away or removed: its rm then finds nothing.
+-- until the temp is renamed away or removed. A line written to it makes the shell exit
+-- without deleting: build_into does that, since its "x.zip.part" can be the next run's
+-- name by the time a late garbage collection closes the pipe. Extract's folder names are
+-- random, so there the late rm finds nothing.
 -- (fd 3: a background job of a non-interactive sh gets /dev/null as stdin.)
 local function remove_on_exit(path)
   local script = [[exec 3<&0
 (trap 'rm -rf -- "$0"; exit' HUP TERM
-while read -r _; do :; done <&3
+if read -r _ <&3; then exit; fi
 rm -rf -- "$0") >/dev/null 2>&1 &]]
   return Command("sh"):arg({ "-c", script, path }):stdin(Command.PIPED):stdout(Command.NULL):stderr(Command.NULL):spawn()
 end
@@ -157,11 +160,25 @@ local function junk_excludes(paths)
   return out
 end
 
--- Pack `paths` into `out` (a temporary name; the caller renames it into place). `pw`
--- encrypts a zip (AES-256) or 7z (names too). Returns nil or an error.
-local function build(kind, out, paths, pw, excludes, on_percent)
+-- tar's compression flag for archive name `name`, or nil for a plain tar.
+local function tar_flag(name)
+  local lower = name:lower()
+  for _, c in ipairs { { "gz", "-z" }, { "bz2?", "-j" }, { "xz", "-J" }, { "zst", "--zstd" } } do
+    if lower:find("%.tar%." .. c[1] .. "$") or lower:find("%.t" .. c[1] .. "$") then
+      return c[2]
+    end
+  end
+end
+
+-- Pack `paths` into `out` (a temporary name; the caller renames it into place to `name`).
+-- `pw` encrypts a zip (AES-256) or 7z (names too). Returns nil or an error.
+local function build(kind, out, name, paths, pw, excludes, on_percent)
   if kind == "tar" then
-    local cmd = Command("tar"):arg({ "-caf", out }):env("COPYFILE_DISABLE", "1") -- no ._ files on macOS
+    -- The flag comes from the final name: tar -a would read it from out's ".part".
+    local cmd = Command("tar"):arg({ "-cf", out }):env("COPYFILE_DISABLE", "1") -- no ._ files on macOS
+    if tar_flag(name) then
+      cmd:arg(tar_flag(name))
+    end
     for _, x in ipairs(excludes) do
       cmd:arg { "--exclude", x } -- GNU tar wants these before the files
     end
@@ -190,17 +207,23 @@ local function build(kind, out, paths, pw, excludes, on_percent)
 end
 
 -- Build beside `out` and rename over it: 7zz would add to an existing archive instead of
--- replacing it, and a failed run leaves nothing half-written.
+-- replacing it, and a failed run leaves nothing half-written. The temp is a visible
+-- "out.part", so you can see it grow. One that is already there is never reused: it may
+-- be a Firefox download, and 7zz would add to it; a free "out (1).part" is taken instead.
 local function build_into(kind, out, paths, pw, excludes, on_percent)
-  local tmp = string.format("%s/.zipfs-%d%d-%s", dir(out), os.time(), math.random(1e6), base(out))
-  local guard = remove_on_exit(tmp) -- held until this function returns
-  local e = build(kind, tmp, paths, pw, excludes, on_percent)
+  local tmp = dir(out) .. "/" .. free_name(dir(out), base(out) .. ".part", false)
+  local guard = remove_on_exit(tmp)
+  local e = build(kind, tmp, base(out), paths, pw, excludes, on_percent)
   if not e then
     local ok, why = os.rename(tmp, out)
     e = not ok and err("Other", "%s", why) or nil
   end
   if e then
     os.remove(tmp)
+  end
+  if guard then
+    guard:write_all("done\n") -- tmp is gone: the guard must not delete a later run's tmp
+    guard:flush()
   end
   return e
 end
