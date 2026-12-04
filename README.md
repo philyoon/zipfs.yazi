@@ -118,11 +118,13 @@ What this does not protect against:
 
 ### Compress and extract
 
-- `plugin zipfs compress` packs the selected files (or the hovered one) into a new archive
-  beside them. It asks for the name, `.zip` by default; the extension picks the format: zip,
-  7z, tar, tar.gz, tar.bz2, tar.xz or tar.zst. `plugin zipfs -- compress 7z` starts with
-  `.7z` instead. A name that is taken is offered with a number, as Yazi numbers pastes
-  (`folder_1.zip`); a file you name that exists is replaced only after you confirm.
+- `plugin zipfs compress` packs the selected files (or the hovered one) into a new archive in
+  the current folder. Yanked files are not used: `y` clears the selection, so with files
+  yanked and nothing selected the prompt warns that only the hovered file goes in. It asks
+  for the name, `.zip` by default; the extension picks the format: zip, 7z, tar, tar.gz,
+  tar.bz2, tar.xz or tar.zst. `plugin zipfs -- compress 7z` starts with `.7z` instead. A
+  name that is taken is offered with a number, as Yazi numbers pastes (`folder_1.zip`); a
+  file you name that exists is replaced only after you confirm.
 - `plugin zipfs -- compress --encrypt` asks for a password (twice) and encrypts the zip
   (AES-256) or 7z (file names too).
 - When compress, extract or save-as is done, the cursor goes to what it made, but only if

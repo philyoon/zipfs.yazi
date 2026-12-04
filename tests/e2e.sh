@@ -268,6 +268,7 @@ run() {
 		screen | sed 's/^/    | /' | head -15
 	fi
 	emit escape
+	emit unyank # a copy paste keeps the yank, and compress would then warn about it
 }
 
 start_yazi() {
@@ -919,6 +920,27 @@ pack_compress_selected() {
 	emit escape --select
 }
 
+# `y` clears the selection, so compress after it takes only the hovered file: the prompt says so.
+pack_compress_yank_warns() {
+	emit cd "$WORK/src"
+	emit reveal "$WORK/src/b.txt"
+	emit toggle
+	emit reveal "$WORK/src/keep.txt"
+	emit toggle
+	emit yank # clears the selection
+	emit plugin zipfs compress
+	expect "warns the yank is not used" wait_until on_screen "Create archive (hovered only, yank not used):"
+	expect "offers the hovered file" on_screen "keep.txt.zip"
+	cancel
+	expect "the prompt closes" wait_until not on_screen "Create archive"
+	emit toggle
+	emit plugin zipfs compress
+	expect "a selection takes no warning" wait_until on_screen "Create archive:"
+	cancel
+	expect "the prompt closes" wait_until not on_screen "Create archive"
+	emit escape --select
+}
+
 pack_overwrite() {
 	emit reveal "$WORK/in/folder"
 	emit plugin zipfs compress
@@ -1171,7 +1193,7 @@ ALL="zip_browse zip_preview zip_copy_out zip_paste_in zip_paste_folder zip_overw
 	legacy_off_by_default legacy_browse legacy_save_back legacy_rename legacy_delete legacy_tar \
 	sevenz_browse sevenz_edit tar_browse targz_browse tarzst_browse targz_read_only \
 	epub_browse macos_hidden macos_rename macos_delete test_ok test_inside test_damaged \
-	pack_compress_zip pack_compress_numbered pack_compress_moved_on pack_compress_task pack_quit_mid_compress pack_compress_selected pack_overwrite pack_compress_tarzst pack_compress_temp_taken pack_compress_encrypted pack_extract_folder \
+	pack_compress_zip pack_compress_numbered pack_compress_moved_on pack_compress_task pack_quit_mid_compress pack_compress_selected pack_compress_yank_warns pack_overwrite pack_compress_tarzst pack_compress_temp_taken pack_compress_encrypted pack_extract_folder \
 	pack_extract_selected pack_extract_single pack_extract_macos pack_extract_tarzst pack_extract_opener pack_extract_opens_other pack_extract_encrypted \
 	pack_compress_junk pack_extract_gz cache_private saveas_convert saveas_add_password saveas_remove_password find_entry \
 	enc_zip_enter enc_leave_locks enc_zip_paste enc_zip_save_back enc_7z_enter enc_7z_edit \

@@ -303,7 +303,7 @@ local function ask_new_password(verb, optional)
 end
 
 -- `plugin zipfs compress [ext] [--encrypt]`: pack the selected files (or the hovered one)
--- into a new archive next to them. The name you type picks the format.
+-- into a new archive in the current folder. The name you type picks the format.
 local function compress(job)
   ya.emit("escape", { visual = true })
   local t = targets()
@@ -323,7 +323,9 @@ local function compress(job)
     n = n + 1
     default = numbered(first, n)
   end
-  local name, event = ya.input { title = "Create archive:", value = default, pos = { "top-center", y = 3, w = 50 } }
+  -- `y` clears the selection, so yank-then-compress packs only the hovered file: say so.
+  local title = t.ignored > 0 and "Create archive (hovered only, yank not used):" or "Create archive:"
+  local name, event = ya.input { title = title, value = default, pos = { "top-center", y = 3, w = 50 } }
   if event ~= 1 or name == "" then
     return
   end

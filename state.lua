@@ -133,7 +133,8 @@ local place = ya.sync(function()
 end)
 
 -- What `compress` and `extract` act on: the selected files, or else the hovered one. Paths
--- are nil for anything that isn't a plain local file (inside an archive, say).
+-- are nil for anything that isn't a plain local file (inside an archive, say). `ignored` counts
+-- yanked files when the hovered one was taken, so compress can say they are not used.
 local targets = ya.sync(function()
   local tab = cx.active
   local function plain(url) return url.spec.is_regular and tostring(url) or nil end
@@ -142,10 +143,12 @@ local targets = ya.sync(function()
     n = n + 1
     paths[n] = plain(f.url) or false
   end
+  local ignored = 0
   if n == 0 and tab.current.hovered then
     n, paths[1] = 1, plain(tab.current.hovered.url) or false
+    ignored = #cx.yanked
   end
-  return { cwd = plain(tab.current.cwd), name = tab.current.cwd.name, paths = paths }
+  return { cwd = plain(tab.current.cwd), name = tab.current.cwd.name, paths = paths, ignored = ignored }
 end)
 
 return {
