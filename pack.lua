@@ -62,6 +62,13 @@ end
 
 local function exists(path) return fs.cha(Url(path)) ~= nil end
 
+-- Archive name `name` numbered before its whole extension: ("a.tar.gz", 2) -> "a (2).tar.gz".
+-- tar picks the compression from the end of the name, so "a.tar (2).gz" would not do.
+local function numbered(name, n)
+  local s = stem(name)
+  return string.format("%s (%d)%s", s, n, name:sub(#s + 1))
+end
+
 -- Delete `path` (a temporary file or folder) if Yazi quits before the run is done. Quitting
 -- kills 7zz or tar but never resumes this plugin, so its own cleanup doesn't run. A
 -- detached shell waits on a pipe from Yazi; the pipe closes when Yazi exits, however it
@@ -279,7 +286,13 @@ local function compress(job)
     end
   end
 
-  local default = (#t.paths == 1 and base(t.paths[1]) or t.name) .. "." .. (job.args[2] or "zip")
+  -- A name that is taken gets a number, so Enter never replaces an archive.
+  local first = (#t.paths == 1 and base(t.paths[1]) or t.name) .. "." .. (job.args[2] or "zip")
+  local default, n = first, 0
+  while exists(t.cwd .. "/" .. default) and n < 999 do
+    n = n + 1
+    default = numbered(first, n)
+  end
   local name, event = ya.input { title = "Create archive:", value = default, pos = { "top-center", y = 3, w = 50 } }
   if event ~= 1 or name == "" then
     return
@@ -557,6 +570,7 @@ end
 
 return {
   stem = stem,
+  numbered = numbered,
   kind_of = kind_of,
   is_single = is_single,
   junk_excludes = junk_excludes,

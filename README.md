@@ -121,7 +121,8 @@ What this does not protect against:
 - `plugin zipfs compress` packs the selected files (or the hovered one) into a new archive
   beside them. It asks for the name, `.zip` by default; the extension picks the format: zip,
   7z, tar, tar.gz, tar.bz2, tar.xz or tar.zst. `plugin zipfs -- compress 7z` starts with
-  `.7z` instead. Existing files are replaced only after you confirm.
+  `.7z` instead. A name that is taken is offered with a number (`folder (1).zip`); a file
+  you name that exists is replaced only after you confirm.
 - `plugin zipfs -- compress --encrypt` asks for a password (twice) and encrypts the zip
   (AES-256) or 7z (file names too).
 - Finder litter inside the folders you compress (`.DS_Store`, `._name`, `Icon\r`) is left

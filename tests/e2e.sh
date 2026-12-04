@@ -804,6 +804,18 @@ pack_compress_zip() {
 	expect "no temp file left" not ls "$WORK"/in/*.zipfs.tmp 2>/dev/null
 }
 
+# A name that is taken is offered with a number, so Enter never replaces an archive.
+pack_compress_numbered() {
+	emit cd "$WORK/in"
+	emit reveal "$WORK/in/folder"
+	wait_until on_screen "folder"
+	emit plugin zipfs compress
+	expect "offers a free name" wait_until on_screen "folder (1).zip"
+	keys Enter
+	expect "folder (1).zip made" wait_until has "$WORK/in/folder (1).zip" folder/sub/n.txt
+	rm -f "$WORK/in/folder (1).zip"
+}
+
 # Each run is a job in Yazi's task list (w); a failed one stays there with the reason.
 pack_compress_task() {
 	emit cd "$WORK/in"
@@ -866,7 +878,7 @@ pack_overwrite() {
 	emit reveal "$WORK/in/folder"
 	emit plugin zipfs compress
 	wait_until on_screen "Create archive:"
-	keys Enter
+	keys C-u "folder.zip" Enter # the offered name is "folder (1).zip"
 	expect "asks before overwriting" wait_until on_screen "Overwrite folder.zip?"
 	local before
 	before=$(sum "$WORK/in/folder.zip")
@@ -1094,7 +1106,7 @@ ALL="zip_browse zip_preview zip_copy_out zip_paste_in zip_paste_folder zip_overw
 	legacy_off_by_default legacy_browse legacy_save_back legacy_rename legacy_delete legacy_tar \
 	sevenz_browse sevenz_edit tar_browse targz_browse tarzst_browse targz_read_only \
 	epub_browse macos_hidden macos_rename macos_delete test_ok test_inside test_damaged \
-	pack_compress_zip pack_compress_task pack_quit_mid_compress pack_compress_selected pack_overwrite pack_compress_tarzst pack_compress_temp_taken pack_compress_encrypted pack_extract_folder \
+	pack_compress_zip pack_compress_numbered pack_compress_task pack_quit_mid_compress pack_compress_selected pack_overwrite pack_compress_tarzst pack_compress_temp_taken pack_compress_encrypted pack_extract_folder \
 	pack_extract_selected pack_extract_single pack_extract_macos pack_extract_tarzst pack_extract_opener pack_extract_opens_other pack_extract_encrypted \
 	pack_compress_junk pack_extract_gz cache_private saveas_convert saveas_add_password saveas_remove_password find_entry \
 	enc_zip_enter enc_leave_locks enc_zip_paste enc_zip_save_back enc_7z_enter enc_7z_edit \
