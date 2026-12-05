@@ -533,7 +533,7 @@ local function source(archive)
       return tar -- another call decompressed it while this one waited
     end
     local stage = string.format("%s.x%d%d", tar, os.time(), math.random(1e9))
-    local _, e = run { "x", "-y", "-o" .. stage, archive }
+    local _, e = run { "x", "-y", "-spd", "-o" .. stage, archive }
     local inner = not e and (fs.read_dir(Url(stage), { resolve = true }) or {})[1]
     if inner and not inner.cha.is_dir then
       os.rename(tostring(inner.url), tar)
@@ -559,10 +559,10 @@ local function index(archive)
     if not src then
       return nil, e
     end
-    text, e = run { "l", "-slt", "-ba", "-sccUTF-8", src }
+    text, e = run { "l", "-slt", "-ba", "-spd", "-sccUTF-8", src }
     if not text and get_password(archive) then
       -- Names are encrypted too (7z -mhe). Remember that, so edits keep them encrypted.
-      text, e = run({ "l", "-slt", "-ba", "-sccUTF-8", src }, archive)
+      text, e = run({ "l", "-slt", "-ba", "-spd", "-sccUTF-8", src }, archive)
       text = text and "ZipfsLocked = +\n\n" .. text
     end
     if not text then

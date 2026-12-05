@@ -238,7 +238,7 @@ local function test()
   end
   local name = archive:match("[^/]+$")
   ya.notify { title = "zipfs", content = "Testing " .. name .. "...", timeout = 2 }
-  local _, e = exec({ "t", "-bd", "-sccUTF-8", archive }, archive)
+  local _, e = exec({ "t", "-bd", "-spd", "-sccUTF-8", archive }, archive)
   if not e then
     return ya.notify { title = "zipfs", content = name .. ": no errors", timeout = 4 }
   end
@@ -290,7 +290,7 @@ local function check_password(archive)
   if not pick then
     return true
   end
-  local _, e = run({ "t", "-sccUTF-8", archive, "--", pick.raw }, archive)
+  local _, e = run({ "t", "-spd", "-sccUTF-8", archive, "--", pick.raw }, archive)
   return e == nil, e
 end
 

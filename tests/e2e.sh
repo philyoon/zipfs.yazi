@@ -84,6 +84,7 @@ echo "real" >"$WORK/junk/a.txt"
 echo "x" >"$WORK/junk/.DS_Store"
 echo "x" >"$WORK/junk/._a.txt"
 echo "x" >"$WORK/junk/sub/.DS_Store"
+echo "x" >"$WORK/junk/sub/._b.txt"
 echo "gzipped note" | gzip >"$WORK/note.txt.gz"
 echo "move me" >"$WORK/in/move.txt"
 echo "deep" >"$WORK/in/folder/sub/n.txt"
@@ -198,7 +199,7 @@ mount() {
 		printf 'archive://zip:%d:1/%s/%s' "$n" "$1" "$2"
 	fi
 }
-has() { 7zz l -ba -slt "$1" 2>/dev/null | grep -qxF "Path = $2"; }
+has() { 7zz l -ba -slt -spd "$1" 2>/dev/null | grep -qxF "Path = $2"; }
 cat_in() { 7zz e -so "$1" "$2" 2>/dev/null; }
 sum() { cksum <"$1"; }
 # field ARCHIVE PATH NAME: a field of one entry in `7zz l -slt`, opened with the test password.
@@ -984,6 +985,40 @@ pack_compress_same_name() {
 	rm -rf "$WORK/xa" "$WORK/xb"
 }
 
+# 7zz reads * and ? in names as wildcards unless told not to (-spd): "w*.txt" would also
+# pack "w1.txt", and "z*.zip" would also list and extract "z1.zip".
+pack_compress_wildcard() {
+	mkdir -p "$WORK/wild"
+	echo star >"$WORK/wild/w*.txt"
+	echo one >"$WORK/wild/w1.txt"
+	emit reveal "$WORK/wild/w*.txt"
+	wait_until hovering "w*.txt"
+	emit plugin zipfs compress
+	expect "asks for the name" wait_until on_screen "w*.txt.zip"
+	keys Enter
+	expect "w*.txt in it" wait_until has "$WORK/wild/w*.txt.zip" "w*.txt"
+	expect "w1.txt not" not has "$WORK/wild/w*.txt.zip" w1.txt
+	rm -rf "$WORK/wild"
+}
+
+pack_extract_wildcard() {
+	mkdir -p "$WORK/wild/src"
+	echo star >"$WORK/wild/src/only_star"
+	echo one >"$WORK/wild/src/only_one"
+	(cd "$WORK/wild/src" && 7zz a -tzip -spd ../z1.zip only_one >/dev/null && 7zz a -tzip -spd "../z*.zip" only_star >/dev/null)
+	rm -rf "$WORK/wild/src"
+	enter "$WORK/wild/z*.zip"
+	expect "lists its own file" wait_until on_screen "only_star"
+	expect "not the other archive's" not on_screen "only_one"
+	emit leave
+	emit reveal "$WORK/wild/z*.zip"
+	wait_until hovering "z*.zip"
+	emit plugin zipfs extract
+	expect "its file comes out" wait_until test -f "$WORK/wild/only_star"
+	expect "not the other archive's" not test -e "$WORK/wild/only_one"
+	rm -rf "$WORK/wild"
+}
+
 pack_overwrite() {
 	emit reveal "$WORK/in/folder"
 	emit plugin zipfs compress
@@ -1152,6 +1187,7 @@ pack_compress_junk() {
 	expect "junk.zip made" wait_until has "$WORK/junk.zip" junk/a.txt
 	expect "no .DS_Store" not eval '7zz l -ba "$WORK/junk.zip" | grep -q DS_Store'
 	expect "no ._ files" not has "$WORK/junk.zip" junk/._a.txt
+	expect "none further down" not has "$WORK/junk.zip" junk/sub/._b.txt
 	expect "the cursor goes to it" lands_on "junk.zip"
 }
 
@@ -1236,7 +1272,7 @@ ALL="zip_browse zip_preview zip_copy_out zip_paste_in zip_paste_folder zip_overw
 	legacy_off_by_default legacy_browse legacy_save_back legacy_rename legacy_delete legacy_tar \
 	sevenz_browse sevenz_edit tar_browse targz_browse tarzst_browse targz_read_only \
 	epub_browse macos_hidden macos_rename macos_delete test_ok test_inside test_damaged \
-	pack_compress_zip pack_compress_numbered pack_compress_moved_on pack_compress_task pack_quit_mid_compress pack_compress_selected pack_compress_yank_warns pack_compress_across pack_compress_same_name pack_overwrite pack_compress_tarzst pack_compress_temp_taken pack_compress_encrypted pack_extract_folder \
+	pack_compress_zip pack_compress_numbered pack_compress_moved_on pack_compress_task pack_quit_mid_compress pack_compress_selected pack_compress_yank_warns pack_compress_across pack_compress_same_name pack_compress_wildcard pack_extract_wildcard pack_overwrite pack_compress_tarzst pack_compress_temp_taken pack_compress_encrypted pack_extract_folder \
 	pack_extract_selected pack_extract_single pack_extract_macos pack_extract_tarzst pack_extract_opener pack_extract_opens_other pack_extract_encrypted \
 	pack_compress_junk pack_extract_gz cache_private saveas_convert saveas_add_password saveas_remove_password find_entry \
 	enc_zip_enter enc_leave_locks enc_zip_paste enc_zip_save_back enc_7z_enter enc_7z_edit \

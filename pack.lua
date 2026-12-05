@@ -155,6 +155,50 @@ end
 
 -- Run a command, writing `pw` to its stdin when given; `on_percent` as in core.collect.
 -- Returns nil or an error.
+-- 7zz args are passed with -spd, so "w*.txt" or an archive named "z*.zip" is that one name
+-- and not a wildcard that also matches "w1.txt" or "z1.zip". -spd makes excludes literal
+-- too, so ._ files are left out by their exact paths, from a list file: returns the arg and
+-- the file to remove after the run, or nil when there is nothing to leave out.
+local function exclude_list(paths)
+  local names = {}
+  for _, p in ipairs(paths) do
+    if not p:find("\n", 1, true) then -- the list is one path per line
+      names[#names + 1] = p
+    end
+  end
+  if #names == 0 then
+    return nil
+  end
+  local file = os.tmpname()
+  local f = io.open(file, "wb")
+  if not f then
+    return nil
+  end
+  f:write(table.concat(names, "\n"), "\n")
+  f:close()
+  return "-x@" .. file, file
+end
+
+-- The ._ files under `rel` (paths relative to `root`), as paths relative to `root`.
+local function dot_underscores(root, rel)
+  local starts = {}
+  for i, r in ipairs(rel) do
+    starts[i] = "./" .. r -- a name starting with "-" would read as a find option
+  end
+  local out = Command("find")
+    :cwd(root)
+    :arg(starts)
+    :arg({ "-name", "._*", "-print0" })
+    :stdout(Command.PIPED)
+    :stderr(Command.NULL)
+    :output()
+  local found = {}
+  for p in ((out and out.stdout) or ""):gmatch("([^\0]+)\0") do
+    found[#found + 1] = p:sub(3)
+  end
+  return found
+end
+
 local function spawn(cmd, pw, on_percent)
   local out, e = collect(cmd:stdout(Command.PIPED):stderr(Command.PIPED), pw, on_percent)
   if not out then
@@ -247,13 +291,18 @@ local function build(kind, out, name, paths, here, pw, excludes, on_percent)
     cmd:arg({ "-C", root }):arg(rel)
     return spawn(cmd)
   end
-  local args = { "a", "-t" .. kind, "-sccUTF-8" }
+  local args = { "a", "-t" .. kind, "-spd", "-sccUTF-8" }
   if pw then
     args[#args + 1] = "-p"
     args[#args + 1] = kind == "zip" and "-mem=AES256" or "-mhe=on"
   end
+  local list
   for _, x in ipairs(excludes) do
-    args[#args + 1] = "-xr!" .. x
+    if x == "._*" then
+      args[#args + 1], list = exclude_list(dot_underscores(root, rel))
+    else
+      args[#args + 1] = "-xr!" .. x -- an exact name
+    end
   end
   args[#args + 1] = out
   args[#args + 1] = "--"
@@ -261,7 +310,11 @@ local function build(kind, out, name, paths, here, pw, excludes, on_percent)
   if on_percent then
     args = with_progress(args)
   end
-  return spawn(Command("7zz"):cwd(root):arg(args), pw, on_percent)
+  local e = spawn(Command("7zz"):cwd(root):arg(args), pw, on_percent)
+  if list then
+    os.remove(list)
+  end
+  return e
 end
 
 -- Build beside `out` and rename over it: 7zz would add to an existing archive instead of
@@ -395,14 +448,27 @@ local function unpack_to(archive, near, meta, on_percent)
   end
   local tmp = string.format("%s/.zipfs-extract-%d%d", dir(near), os.time(), math.random(1e6))
   local guard = remove_on_exit(tmp)
-  local args = { "x", "-y", "-sccUTF-8", "-o" .. tmp }
+  local args, list = { "x", "-y", "-spd", "-sccUTF-8", "-o" .. tmp }, nil
   if not meta then
+    local idx, ie = index(archive)
+    if not idx then
+      return nil, ie
+    end
+    local dots = {}
+    for path, raw in pairs(idx.hidden) do
+      if path:sub(1, 9) ~= "__MACOSX/" and path ~= "__MACOSX" then
+        dots[#dots + 1] = raw
+      end
+    end
     args[#args + 1] = "-xr!__MACOSX"
-    args[#args + 1] = "-xr!._*"
+    args[#args + 1], list = exclude_list(dots)
   end
   args[#args + 1] = src
   local _
   _, e = exec(args, archive, nil, on_percent)
+  if list then
+    os.remove(list)
+  end
   if e then
     fs.remove("dir_all", Url(tmp))
     return nil, e
