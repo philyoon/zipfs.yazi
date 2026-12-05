@@ -26,6 +26,7 @@ failures=()
 cleanup() {
 	TMPDIR="$WORK/tmp/" ya emit-to "$ID" quit >/dev/null 2>&1
 	tmux -L "$SOCK" kill-server >/dev/null 2>&1
+	rm -f -- "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$SOCK" # kill-server leaves the socket file
 	if [ "$failed" -eq 0 ] && [ -z "${E2E_KEEP:-}" ]; then
 		rm -rf -- "$WORK"
 	else
