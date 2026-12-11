@@ -295,7 +295,8 @@ plugin that ends in it). On macOS that is the pasteboard; on Linux, `wl-copy` (W
 - The code is split by who needs it: `main.lua` answers Yazi's VFS calls and the fetcher
   with `core.lua` (formats, 7zz, cache, listings, extraction) and `edit.lua` (changes);
   `cmds.lua` holds what only `plugin zipfs` runs (entering, passwords, locking, cleanup),
-  so VFS calls don't load it; `pack.lua` holds compress, extract, save-as and find. `state.lua` holds every `ya.sync`, since each file gets its
+  so VFS calls don't load it; `pack.lua` holds compress, extract, save-as and find; `clip.lua`
+  holds the clipboard copy. `state.lua` holds every `ya.sync`, since each file gets its
   own plugin state.
 - URLs look like `archive://zip//abs/path/to/file.7z/inner/path` (the mount is called
   `zip` whatever the format).
@@ -315,6 +316,13 @@ plugin that ends in it). On macOS that is the pasteboard; on Linux, `wl-copy` (W
 - Yazi writes a pasted file in chunks, up to 4 at once, each in a fresh plugin call. The
   chunks go into a staging file under `$TMPDIR/yazi-zipfs/writes/`, and the file is added to
   the archive once every byte has arrived.
+- With `clipboard = true`, zipfs listens for Yazi's `@yank` event (so it doesn't matter
+  which key or plugin yanked). It extracts the yanked entries, then builds the clipboard
+  copy in `$TMPDIR/yazi-zipfs/<a>-clip/` from the listing, as clones (macOS) or hard links
+  of the extracted files: the tree itself can still hold entries deleted from the archive.
+  The paths go on the clipboard as file URLs, the format Finder's own Copy uses. The `<a>-`
+  prefix means locking an encrypted archive deletes them along with its other decrypted
+  copies.
 
 ## Cache
 
