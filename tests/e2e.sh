@@ -293,7 +293,9 @@ start_yazi() {
 # Hover a local file and enter it the way `l` does (plugin zipfs).
 enter() {
 	emit reveal "$1"
-	wait_until on_screen "$(basename "$1")"
+	# The name can be on screen before the cursor is on it (a placeholder, or the old row),
+	# and `plugin zipfs` acts on whatever is hovered.
+	wait_until lands_on "$(basename "$1")"
 	emit plugin zipfs
 	wait_until on_screen "archive://zip/"
 }
