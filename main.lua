@@ -23,12 +23,52 @@ local AUTO_EXTRACT_MAX, ENCRYPTED_FOLDER_MAX, writable, err, locate =
   core.AUTO_EXTRACT_MAX, core.ENCRYPTED_FOLDER_MAX, core.writable, core.err, core.locate
 local index, lookup, make_file, extracted, extract_many =
   core.index, core.lookup, core.make_file, core.extracted, core.extract_many
-local extract = core.extract
+local extract, secs = core.extract, core.secs
 local edit = require(".edit")
 local remove, rename, create_dir, settle, child_inners =
   edit.remove, edit.rename, edit.create_dir, edit.settle, edit.child_inners
-local open_write, set_len, write_chunk, trash, WRITES =
-  edit.open_write, edit.set_len, edit.write_chunk, edit.trash, edit.WRITES
+local open_write, close_write, set_len, write_chunk, trash, WRITES =
+  edit.open_write, edit.close_write, edit.set_len, edit.write_chunk, edit.trash, edit.WRITES
+
+-- Yazi after 26.9.1 changed the provider protocol: `Stat` replaces `Cha`, ops are declared
+-- with 0/1 capabilities, opens return a handle, and Read, Write and ReadDir are streamed.
+local NEW = rawget(_G, "Stat") ~= nil
+
+-- Declared ops are the only ones Yazi calls; the rest fall back to its own defaults.
+local CAPABILITIES = {
+  absolute = 1,
+  canonicalize = 1,
+  casefold = 1,
+  create_dir = 1,
+  create_file = 1,
+  create_file_new = 1,
+  file = 1,
+  lstat = 1,
+  open = 1,
+  read_dir = 1,
+  remove_dir = 1,
+  remove_dir_all = 1,
+  remove_file = 1,
+  rename = 1,
+  revalidate = 1,
+  set_attrs = 1,
+  stat = 1,
+  trash = 1,
+}
+
+local READ_CHUNK = 256 * 1024
+
+-- The handle a new-protocol open returns. zipfs keeps no per-handle state: writes are
+-- staged on disk by path, because every call runs in a fresh Lua state.
+local function handle(random) return { id = 0, random = random } end
+
+-- Offsets and sizes come as numbers before Yazi 26.9.1's successor, as `Id` userdata after.
+local function num(n)
+  if type(n) == "userdata" then
+    return n.value
+  end
+  return n
+end
 
 local M = {}
 
@@ -46,11 +86,15 @@ function M:provide(job)
     local archive = locate(job.url or job.from)
     if archive and not writable(archive) then
       local e = err("PermissionDenied", "%s is read-only: zipfs can only change zip and 7z", archive)
-      return op ~= "Open" and false or nil, e
+      local fails_with_nil = op == "Open" or op == "CreateFile" or op == "CreateFileNew" or (NEW and op == "Rename")
+      return not fails_with_nil and false or nil, e
     end
   end
 
   if op == "Capabilities" then
+    if NEW then
+      return CAPABILITIES
+    end
     return { symlink = false, hard_link = false, trash = true, copy_progressive = false }
   elseif op == "Absolute" or op == "Canonicalize" then
     return fs.clean_url(job.url)
@@ -58,7 +102,7 @@ function M:provide(job)
     -- Must fail for a missing path: `a docs/new.txt` only creates `docs` when it does.
     local info, e = lookup(job.url)
     return info and job.url, e
-  elseif op == "Metadata" or op == "SymlinkMetadata" then
+  elseif op == "Metadata" or op == "SymlinkMetadata" or op == "Stat" or op == "Lstat" then
     local info, idx, _, inner = lookup(job.url)
     if not info then
       return nil, idx
@@ -94,8 +138,14 @@ function M:provide(job)
       idx, saved = settle(archive, idx, child_inners(idx, inner))
     end
     local new, cha = make_file(url, idx, inner)
-    local old = job.file.cha
-    if saved or old.mtime ~= cha.mtime or old.ctime ~= cha.ctime or old.len ~= cha.len or old.mode ~= cha.mode then
+    local old = job.file.stat or job.file.cha -- `stat` after Yazi 26.9.1
+    if
+      saved
+      or secs(old.mtime) ~= secs(cha.mtime)
+      or secs(old.ctime) ~= secs(cha.ctime)
+      or old.len ~= cha.len
+      or old.mode ~= cha.mode
+    then
       return new
     end
     return nil
@@ -129,15 +179,54 @@ function M:provide(job)
     if #stale > 0 then
       extract_many(archive, idx, stale)
     end
+    if rawget(_G, "Stat") then -- after Yazi 26.9.1, entries are streamed as Files
+      return ya.co(function()
+        for _, e in ipairs(list) do
+          coroutine.yield(e.file)
+        end
+      end)
+    end
     return list
+  elseif op == "CreateFile" or op == "CreateFileNew" then
+    local new = op == "CreateFileNew"
+    local ok, e = open_write(job.url, { write = true, create = not new, create_new = new, truncate = not new })
+    return ok and handle("none"), e
   elseif op == "Open" then
     local d = job.demand
     if d.write or d.append or d.create or d.create_new or d.truncate then
-      return open_write(job.url, d)
+      local ok, e = open_write(job.url, d)
+      if NEW then
+        return ok and handle("none"), e
+      end
+      return ok, e
     end
     -- Read: used when copying out of the archive (yank inside, paste outside).
     local path, e = extract(job.url)
+    if NEW then
+      return path and handle("read"), e
+    end
     return path and 0, e
+  elseif op == "Read" and NEW then
+    -- Stream the extracted copy from the offset to the end.
+    return ya.co(function()
+      local path, e = extract(job.url)
+      if not path then
+        return nil, e
+      end
+      local f = io.open(path, "rb")
+      if not f then
+        return nil, err("NotFound", "Cache file vanished: %s", path)
+      end
+      f:seek("set", num(job.offset))
+      while true do
+        local bytes = f:read(READ_CHUNK)
+        if not bytes then
+          break
+        end
+        coroutine.yield(bytes)
+      end
+      f:close()
+    end)
   elseif op == "Read" then
     local path, e = extract(job.url)
     if not path then
@@ -156,15 +245,46 @@ function M:provide(job)
   elseif op == "RemoveDir" then
     return remove(job.url, "dir")
   elseif op == "RemoveDirAll" then
+    if NEW then -- streamed: nothing to report until it is done
+      return ya.co(function()
+        local ok, e = remove(job.url, "all")
+        if not ok then
+          return nil, e
+        end
+      end)
+    end
     return remove(job.url, "all")
   elseif op == "Rename" then
-    return rename(job.from, job.to)
+    local ok, e = rename(job.from, job.to, NEW)
+    if NEW then -- the new protocol returns the renamed Url
+      return ok and job.to or nil, e
+    end
+    return ok, e
   elseif op == "CreateDir" then
     return create_dir(job.url)
   elseif op == "Trash" then
     return trash(job.url)
   elseif op == "SetLen" then
-    return set_len(job.url, job.size)
+    return set_len(job.url, num(job.size))
+  elseif op == "Write" and NEW then
+    -- Chunks arrive in order; acknowledge each with the offset it ends at. The stream ends
+    -- when Yazi shuts the file down, which is the point to update the archive: Close comes
+    -- later, from the handle's drop, after Yazi may already have renamed the file.
+    return ya.co(function()
+      for chunk in job.stream do
+        local ok, e = write_chunk(job.url, num(chunk.from), chunk.bytes)
+        if not ok then
+          return nil, e
+        end
+        coroutine.yield(chunk.to)
+      end
+      local ok, e = close_write(job.url)
+      if not ok then
+        return nil, e
+      end
+    end)
+  elseif op == "Close" then
+    return close_write(job.url) -- an empty file gets no Write at all
   elseif op == "Write" then
     return write_chunk(job.url, job.offset, job.bytes)
   elseif op == "SetAttrs" then
@@ -179,9 +299,10 @@ end
 function M:fetch(job)
   local groups, big = {}, {}
   for _, file in ipairs(job.files) do
-    if file.cha.len > AUTO_EXTRACT_MAX then
+    local stat = file.stat or file.cha -- `stat` after Yazi 26.9.1
+    if stat.len > AUTO_EXTRACT_MAX then
       big[#big + 1] = file
-    elseif not file.cha.is_dir then
+    elseif not stat.is_dir then
       local archive, inner = locate(file.url)
       if archive then
         groups[archive] = groups[archive] or {}
@@ -202,7 +323,7 @@ function M:fetch(job)
 
   local rest = {}
   for _, file in ipairs(job.files) do
-    if file.cha.len <= AUTO_EXTRACT_MAX then
+    if (file.stat or file.cha).len <= AUTO_EXTRACT_MAX then
       rest[#rest + 1] = file
     end
   end

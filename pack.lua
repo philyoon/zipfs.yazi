@@ -507,11 +507,22 @@ end
 -- opener, as they would without the archive rule. Returns false when there is none.
 local open_instead = ya.sync(function()
   local rules = rt.opener.open
-  for _, r in pairs(rules and rules:match() or {}) do
-    ya.emit("shell", { r.run, block = r.block, orphan = r.orphan })
-    return true
+  local matched, r = rules and rules:match(), nil
+  if not matched then
+    return false
+  elseif rawget(_G, "Stat") then -- after Yazi 26.9.1 the matcher is called for each rule
+    r = matched()
+  else
+    for _, rule in pairs(matched) do
+      r = rule
+      break
+    end
   end
-  return false
+  if not r then
+    return false
+  end
+  ya.emit("shell", { r.run, block = r.block, orphan = r.orphan })
+  return true
 end)
 
 -- `plugin zipfs extract`: unpack the selected archives (or the hovered one) next to them,

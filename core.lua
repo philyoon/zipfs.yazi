@@ -5,6 +5,16 @@ local get_password, unlocked = state.get_password, state.unlocked
 
 local DIR_MODE, FILE_MODE = tonumber("40755", 8), tonumber("100644", 8)
 
+-- Yazi 26.9.1 calls the file-info constructor Cha and gives times as numbers; later
+-- versions call it Stat and give times as Time objects, whose `unix` is the number.
+local Stat = Stat or Cha
+local function secs(t)
+  if type(t) == "userdata" then
+    return t.unix
+  end
+  return t
+end
+
 -- The fetcher extracts automatically up to this size; bigger entries are extracted only
 -- when opened, so scrolling past a 2 GB video doesn't stall.
 local AUTO_EXTRACT_MAX = 64 * 1024 * 1024
@@ -230,7 +240,7 @@ local function archive_dir(archive)
   if not cha then
     return nil, e
   end
-  local version = ya.hash(string.format("%d\0%s", cha.len, cha.mtime or 0))
+  local version = ya.hash(string.format("%d\0%s", cha.len, secs(cha.mtime) or 0))
   return string.format("%s/%s%s", cache_root(), archive_prefix(archive), version), cha
 end
 
@@ -496,7 +506,7 @@ local function with_lock(archive, fn, name)
   local deadline = os.time() + LOCK_STALE
   while not fs.create("dir", lock) do
     local cha = fs.cha(lock)
-    if cha and cha.mtime and os.time() - cha.mtime > LOCK_STALE then
+    if cha and cha.mtime and os.time() - secs(cha.mtime) > LOCK_STALE then
       fs.remove("dir", lock)
     elseif os.time() > deadline then
       return nil, err("TimedOut", "Timed out waiting for another edit of %s", archive)
@@ -577,9 +587,9 @@ local function index(archive)
   local idx = parse_listing(text, legacy_names(text))
   idx.dir = dir
   idx.tree = string.format("%s/%stree", cache_root(), archive_prefix(archive))
-  idx.entries[""].mtime = cha.mtime -- the archive root looks as new as the archive itself
+  idx.entries[""].mtime = secs(cha.mtime) -- the archive root looks as new as the archive itself
   local unlocked = fs.cha(Url(string.format("%s/%spid", cache_root(), archive_prefix(archive))))
-  idx.gen = unlocked and unlocked.mtime
+  idx.gen = unlocked and secs(unlocked.mtime)
   return idx
 end
 
@@ -601,7 +611,7 @@ end
 
 local function make_file(url, idx, inner)
   local info, name = idx.entries[inner], url.name or ""
-  local cha = Cha {
+  local cha = Stat {
     kind = name:sub(1, 1) == "." and 2 or 0,
     mode = info.mode,
     len = info.len,
@@ -611,7 +621,9 @@ local function make_file(url, idx, inner)
     ctime = idx.gen or info.mtime,
   }
   local backing = inner == "" and idx.tree or idx.tree .. "/" .. inner
-  return File { url = url, cha = cha, backing = Path.os(backing) }, cha
+  -- Yazi 26.9.1's File reads `cha`; later versions read `stat` and `lstat` (the same here,
+  -- as entries are never links). Each version ignores the others' keys.
+  return File { url = url, cha = cha, stat = cha, lstat = cha, backing = Path.os(backing) }, cha
 end
 
 -- A copy is current when size and mtime match its entry (7zz sets the entry's mtime on
@@ -621,7 +633,7 @@ local function extracted(path, info)
   if not cha or cha.len ~= info.len then
     return false
   end
-  return not (cha.mtime and info.mtime) or math.abs(cha.mtime - info.mtime) <= 2
+  return not (cha.mtime and info.mtime) or math.abs(secs(cha.mtime) - info.mtime) <= 2
 end
 
 -- A copy newer than its entry was edited through an opener and must be saved back, never
@@ -632,7 +644,7 @@ local function edited(path, info)
     return false
   end
   local cha = fs.cha(Url(path))
-  return cha ~= nil and cha.mtime ~= nil and cha.mtime > info.mtime + 2
+  return cha ~= nil and cha.mtime ~= nil and secs(cha.mtime) > info.mtime + 2
 end
 
 -- Extract the given entries of one archive into its cache folder with a single 7zz run.
@@ -730,6 +742,7 @@ return {
   prune_versions = prune_versions,
   locate = locate,
   parse_time = parse_time,
+  secs = secs,
   parse_mode = parse_mode,
   is_hidden = is_hidden,
   legacy_bytes = legacy_bytes,

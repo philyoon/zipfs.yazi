@@ -64,12 +64,16 @@ local function remove(url, mode)
   end)
 end
 
-local function rename(from, to)
+-- `replace` (Yazi after 26.9.1): a file may replace an existing file, as rename(2) does.
+-- Yazi copies into a hidden temp file and renames it over the destination, so a paste
+-- needs it.
+local function rename(from, to, replace)
   local archive, src, e = locate(from)
   if not archive then
     return false, e
   end
-  local dst = inner_of(archive, to)
+  -- Yazi 26.9.1 passes the destination as a Path, later versions as a Url.
+  local dst = inner_of(archive, rawget(_G, "Stat") and to.path or to)
   if src == "" or not dst then
     return false, err("CrossesDevices", "Can only rename within the same archive")
   elseif dst == src or dst:sub(1, #src + 1) == src .. "/" then
@@ -79,9 +83,17 @@ local function rename(from, to)
   return mutate(archive, function(idx)
     if not idx.entries[src] then
       return nil, err("NotFound", "No such entry: %s", src)
-    elseif idx.entries[dst] then
+    elseif idx.entries[dst] and not (replace and not idx.entries[dst].dir and not idx.entries[src].dir) then
       -- Yazi asks before overwriting; refusing here keeps a stray call from losing data.
       return nil, err("AlreadyExists", "Already exists: %s", dst)
+    elseif idx.entries[dst] then
+      local _, e = exec(
+        with_companions({ "d", "-spd", "-sccUTF-8", archive, "--", idx.entries[dst].raw or dst }, idx, dst),
+        archive
+      )
+      if e then
+        return nil, e
+      end
     end
     local parent = dst:match("^(.*)/[^/]+$")
     if parent and not (idx.entries[parent] and idx.entries[parent].dir) then
@@ -296,6 +308,24 @@ local function finish_if_complete(archive, inner)
   return ok, e
 end
 
+-- After Yazi 26.9.1 a write ends with Close instead of a SetLen up front, so the size is
+-- whatever was received.
+local function close_write(url)
+  local archive, inner, e = locate(url)
+  if not archive then
+    return false, e
+  end
+  return with_lock(archive, function()
+    local _, _, meta = stage_paths(archive, inner)
+    local expected, received = read_meta(meta)
+    if not expected then
+      return true -- a read handle, or a write that already finished
+    end
+    write_meta(meta, received, received)
+    return finish_if_complete(archive, inner)
+  end)
+end
+
 local function open_write(url, d)
   local archive, inner, e = locate(url)
   if not archive then
@@ -460,6 +490,8 @@ local WRITES = {
   Trash = true,
   SetLen = true,
   Write = true,
+  CreateFile = true, -- after Yazi 26.9.1
+  CreateFileNew = true,
 }
 
 return {
@@ -480,6 +512,7 @@ return {
   child_inners = child_inners,
   finish_if_complete = finish_if_complete,
   open_write = open_write,
+  close_write = close_write,
   set_len = set_len,
   write_chunk = write_chunk,
   TRASHERS = TRASHERS,

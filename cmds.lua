@@ -75,13 +75,13 @@ local function prune_old()
   for _, e in ipairs(entries) do
     local prefix = e.name:match("^(%x+%-).*%.list$")
     if prefix then
-      used[prefix] = math.max(used[prefix] or 0, e.cha.mtime or 0)
+      used[prefix] = math.max(used[prefix] or 0, core.secs(e.cha.mtime) or 0)
     end
   end
   delete_entries(entries, function(e)
     local prefix = e.name:match("^(%x+%-)")
     -- An edit briefly leaves an archive with no listing, so the entry's own mtime counts too.
-    local last = math.max(prefix and used[prefix] or 0, e.cha.mtime or now)
+    local last = math.max(prefix and used[prefix] or 0, core.secs(e.cha.mtime) or now)
     return not busy(e) and now - last > CACHE_MAX_AGE
   end)
 end
