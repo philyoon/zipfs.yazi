@@ -208,6 +208,7 @@ mount() {
 }
 has() { 7zz l -ba -slt -spd "$1" 2>/dev/null | grep -qxF "Path = $2"; }
 cat_in() { 7zz e -so "$1" "$2" 2>/dev/null; }
+content_is() { [ "$(cat_in "$1" "$2")" = "$3" ]; }
 sum() { cksum <"$1"; }
 # field ARCHIVE PATH NAME: a field of one entry in `7zz l -slt`, opened with the test password.
 field() {
@@ -331,7 +332,8 @@ zip_paste_in() {
 	emit cd "$(mount "$WORK/work.zip")"
 	emit paste
 	expect "new.txt in the zip" wait_until has "$WORK/work.zip" new.txt
-	expect "new.txt content" test "$(cat_in "$WORK/work.zip" new.txt)" = "pasted v1"
+	# A new entry is added empty when Yazi opens it; the content lands with the last Write.
+	expect "new.txt content" wait_until content_is "$WORK/work.zip" new.txt "pasted v1"
 }
 
 zip_paste_folder() {
