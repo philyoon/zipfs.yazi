@@ -342,6 +342,8 @@ local function entry(job)
     return require(".pack")[job.args[1] == "extract" and "extract" or "save_as"](job, api)
   elseif job.args[1] == "find" then
     return require(".pack").find()
+  elseif job.args[1] == "clip" then
+    return require(".clip").clip()
   end
 
   local h = hovered()

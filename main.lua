@@ -32,8 +32,11 @@ local open_write, set_len, write_chunk, trash, WRITES =
 
 local M = {}
 
--- Options, from init.lua: require("zipfs"):setup { legacy_encoding = "CP949" }
-function M:setup(opts) require(".state").set_legacy_encoding(opts and opts.legacy_encoding) end
+-- Options, from init.lua: require("zipfs"):setup { legacy_encoding = "CP949", clipboard = true }
+function M:setup(opts)
+  opts = opts or {}
+  require(".state").set_options(opts.legacy_encoding, opts.clipboard == true)
+end
 
 function M:provide(job)
   local op = job.op

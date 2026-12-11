@@ -335,5 +335,28 @@ do
   eq("junk picked", table.concat(P.junk_excludes { "/a/folder", "/a/.DS_Store", "/a/._x" }, ","), "Icon\r")
 end
 
+-- clip: what a yanked folder brings, and clipboard URLs ------------------------------------
+
+do
+  local C = require(".clip")
+  local idx = T.parse_listing(listing {
+    { Path = "d", Folder = "+" },
+    { Path = "d/a.txt", Folder = "-", Size = "1" },
+    { Path = "d/empty", Folder = "+" },
+    { Path = "d/sub/b.txt", Folder = "-", Size = "2" },
+    { Path = "other.txt", Folder = "-", Size = "3" },
+  })
+  local files, dirs = {}, {}
+  C.walk(idx, "d", files, dirs)
+  eq("walk files", sorted(files), "d/a.txt,d/sub/b.txt")
+  eq("walk dirs", sorted(dirs), "d,d/empty,d/sub")
+  files, dirs = {}, {}
+  C.walk(idx, "other.txt", files, dirs)
+  eq("walk one file", table.concat(files, ",") .. "|" .. #dirs, "other.txt|0")
+  eq("url plain", C.file_url("/tmp/a-b_c.~/x.txt"), "file:///tmp/a-b_c.~/x.txt")
+  eq("url space and hangul", C.file_url("/t/a b/한"), "file:///t/a%20b/%ED%95%9C")
+  eq("url reserved", C.file_url("/t/a#b?c%"), "file:///t/a%23b%3Fc%25")
+end
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

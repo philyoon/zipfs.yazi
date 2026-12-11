@@ -70,6 +70,12 @@ cat >"$WORK/bin/editor" <<'EOF'
 #!/bin/sh
 echo "EDITED-BY-TEST" >>"$1"
 EOF
+# Clipboard stubs: what zipfs would put on the system clipboard lands in $WORK/clipboard
+# (paths from osascript on macOS, file URLs from xclip or wl-copy on Linux).
+for c in osascript xclip wl-copy; do
+	printf '#!/bin/sh\ncat >"%s/clipboard"\n' "$WORK" >"$WORK/bin/$c"
+	chmod +x "$WORK/bin/$c"
+done
 chmod +x "$WORK/bin/trash" "$WORK/bin/editor"
 
 # Archive contents
@@ -463,6 +469,60 @@ legacy_tar() {
 	emit cd "$(mount "$WORK/legacy.tar" 한글)"
 	emit reveal "$(mount "$WORK/legacy.tar" 한글/파일.txt)"
 	expect "preview of a decoded tar entry" wait_until on_screen "legacy tar"
+}
+
+# --- tests: clipboard (setup { clipboard = true }) ----------------------------------------
+
+# The items on the stub clipboard, as local paths, one per line.
+clipboard() { sed 's|^file://||; s|\r$||' "$WORK/clipboard" 2>/dev/null; }
+clip_has() { [ "$(clipboard | sed 's|.*/||')" = "$1" ]; }
+
+clip_yank() {
+	echo 'require("zipfs"):setup { legacy_encoding = "CP949", clipboard = true }' >"$WORK/cfg/init.lua"
+	restart_yazi
+	rm -f "$WORK/clipboard"
+	emit cd "$(mount "$WORK/work.zip")"
+	emit reveal "$(mount "$WORK/work.zip" d)"
+	wait_until on_screen "a.txt" # d's preview: the folder is listed
+	emit yank
+	expect "the folder is on the clipboard" wait_until clip_has d
+	local d
+	d=$(clipboard)
+	expect "its file came along" grep -qx "nested a" "$d/a.txt"
+	expect "a copy, outside the cache tree" not grep -q /tree/ "$WORK/clipboard"
+	expect "says so" wait_until on_screen "Copied to the clipboard"
+	emit unyank
+}
+
+clip_cut_skips() {
+	rm -f "$WORK/clipboard"
+	emit reveal "$(mount "$WORK/work.zip" keep.txt)"
+	wait_until hovering keep.txt
+	emit yank --cut
+	sleep 1.5
+	expect "a cut is not copied" test ! -e "$WORK/clipboard"
+	emit unyank
+}
+
+clip_encrypted_locks() {
+	rm -f "$WORK/clipboard"
+	emit cd "$WORK"
+	emit reveal "$WORK/secret.zip"
+	wait_until on_screen "secret.zip"
+	emit plugin zipfs
+	password secret.zip sekrit
+	wait_until on_screen "archive://zip/"
+	emit reveal "$(mount "$WORK/secret.zip" note.txt)"
+	emit yank
+	expect "the decrypted file is on the clipboard" wait_until clip_has note.txt
+	local f
+	f=$(clipboard)
+	expect "with its content" grep -qx "top secret" "$f"
+	emit unyank
+	emit cd "$WORK"
+	expect "locking deletes the clipboard copy" wait_until test ! -e "$f"
+	echo 'require("zipfs"):setup { legacy_encoding = "CP949" }' >"$WORK/cfg/init.lua"
+	restart_yazi # back to no clipboard, and no "Copied" message waiting in the queue
 }
 
 # --- tests: 7z ------------------------------------------------------------------------
@@ -1271,6 +1331,7 @@ start_yazi
 ALL="zip_browse zip_preview zip_copy_out zip_paste_in zip_paste_folder zip_overwrite \
 	zip_move_in zip_rename zip_create zip_delete zip_trash zip_save_back zip_clean_saves_edits \
 	legacy_off_by_default legacy_browse legacy_save_back legacy_rename legacy_delete legacy_tar \
+	clip_yank clip_cut_skips clip_encrypted_locks \
 	sevenz_browse sevenz_edit tar_browse targz_browse tarzst_browse targz_read_only \
 	epub_browse macos_hidden macos_rename macos_delete test_ok test_inside test_damaged \
 	pack_compress_zip pack_compress_numbered pack_compress_moved_on pack_compress_task pack_quit_mid_compress pack_compress_selected pack_compress_yank_warns pack_compress_across pack_compress_same_name pack_compress_wildcard pack_extract_wildcard pack_overwrite pack_compress_tarzst pack_compress_temp_taken pack_compress_encrypted pack_extract_folder \

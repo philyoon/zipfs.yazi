@@ -9,7 +9,6 @@ local get_password = ya.sync(function(st, archive) return st.passwords and st.pa
 
 -- `legacy_encoding` from setup() in init.lua, or nil.
 local get_legacy_encoding = ya.sync(function(st) return st.legacy_encoding end)
-local set_legacy_encoding = ya.sync(function(st, enc) st.legacy_encoding = enc end)
 
 -- The archives open in some tab, as { [archive path] = true }.
 local function open_archives()
@@ -35,6 +34,51 @@ local function held_archives()
   return held
 end
 
+-- One @yank handler for both jobs: locking archives nothing holds any more, and (with
+-- `clipboard = true`) putting files yanked inside an archive on the system clipboard.
+local function sub_yank(st)
+  if st.yank_sub then
+    return
+  end
+  st.yank_sub = true
+  ps.sub("@yank", function()
+    if st.lock_check then
+      st.lock_check()
+    end
+    if st.clipboard and not cx.yanked.is_cut then
+      for _, f in pairs(cx.yanked) do -- Files, not Urls
+        if f.url.spec.scheme == SCHEME then
+          return ya.emit("plugin", { "zipfs", "clip" })
+        end
+      end
+    end
+  end)
+end
+
+-- Options from setup(): `legacy_encoding` (a name for iconv, or nil) and `clipboard`.
+local set_options = ya.sync(function(st, legacy_encoding, clipboard)
+  st.legacy_encoding = legacy_encoding
+  st.clipboard = clipboard
+  if clipboard then
+    sub_yank(st)
+  end
+end)
+
+-- The yanked files inside archives, as URL strings, or nil after a cut (`yank --cut` moves;
+-- a copy on the clipboard would not).
+local yanked_in_archives = ya.sync(function()
+  if cx.yanked.is_cut then
+    return nil
+  end
+  local out = {}
+  for _, f in pairs(cx.yanked) do -- Files, not Urls
+    if f.url.spec.scheme == SCHEME then
+      out[#out + 1] = tostring(f.url)
+    end
+  end
+  return out
+end)
+
 local set_password = ya.sync(function(st, archive, pw)
   st.passwords = st.passwords or {}
   st.passwords[archive] = pw
@@ -46,7 +90,7 @@ local set_password = ya.sync(function(st, archive, pw)
     -- the password. That is too slow for this callback, so it runs as a plugin call of its
     -- own.
     st.watching = true
-    local function check()
+    function st.lock_check()
       local held = held_archives()
       for a in pairs(st.passwords) do
         if not held[a] and not st.locking[a] then
@@ -55,8 +99,8 @@ local set_password = ya.sync(function(st, archive, pw)
         end
       end
     end
-    ps.sub("cd", check)
-    ps.sub("@yank", check)
+    ps.sub("cd", st.lock_check)
+    sub_yank(st)
     -- A quit key (`q`, `Q`, or Ctrl+C on the last tab) would leave the decrypted copies
     -- behind, so cancel it (return nil) and run `plugin zipfs quit`, which locks first.
     -- That one's own quit is no key press, so it isn't caught here again. Ctrl+C runs
@@ -156,7 +200,8 @@ return {
   DOMAIN = DOMAIN,
   get_password = get_password,
   get_legacy_encoding = get_legacy_encoding,
-  set_legacy_encoding = set_legacy_encoding,
+  set_options = set_options,
+  yanked_in_archives = yanked_in_archives,
   open_archives = open_archives,
   set_password = set_password,
   unlocked = unlocked,

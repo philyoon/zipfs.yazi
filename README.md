@@ -35,7 +35,8 @@ as much disk space; later visits are fast.
 - Enter an archive with `l`, walk its folders, leave with `h`.
 - Preview files inside (text, images, anything Yazi previews), open them with your usual
   opener.
-- Copy files out: yank inside the archive, paste outside.
+- Copy files out: yank inside the archive, paste outside. With `clipboard = true`, also
+  paste into other apps (see Copying out to other apps).
 - Non-ASCII names (Korean, Japanese, ...) and names with `[`, `*`, `?`. Names in an older
   code page, as in zips made on Windows, can be decoded with the `legacy_encoding` option
   (see Setup).
@@ -171,6 +172,7 @@ task list (`w`).
 - `7zz` in `PATH`: `brew install sevenzip` on macOS; on Linux, the `7zip` package (link its
   `7z` as `7zz` if it doesn't install one). Yazi's own archive previewer uses it too.
 - For `plugin zipfs find`: `fzf`.
+- For `clipboard = true` on Linux: `wl-copy` (wl-clipboard) or `xclip`.
 - For trash (`d`), one of: `trash` (built into macOS 14+, or trash-cli on Linux), `gio`
   (GLib), or `trash-put` (trash-cli). Without any of them, `D` still deletes.
 
@@ -266,6 +268,28 @@ that aren't UTF-8 are touched; 7z archives always store UTF-8. Saving or renamin
 entry stores its name as UTF-8. If a name doesn't decode in that encoding, the whole
 archive shows as before.
 
+### Copying out to other apps
+
+Yazi's own paste reads yanked files through the archive, but other apps (Finder, a file
+manager, a mail draft) need real files. Turn this on in `~/.config/yazi/init.lua`:
+
+```lua
+require("zipfs"):setup {
+  clipboard = true,
+}
+```
+
+Then every yank inside an archive also extracts the yanked files and folders and puts them
+on the system clipboard, whatever your `y` is bound to (Yazi's `yank`, or a clipboard
+plugin that ends in it). On macOS that is the pasteboard; on Linux, `wl-copy` (Wayland) or
+`xclip`, as a `text/uri-list`.
+
+- A cut (`x`) is left alone: pasting it elsewhere would copy, not move.
+- Over 64 MB in all, nothing is put on the clipboard (a yank is often only for a paste
+  inside Yazi), and a message says so.
+- The copies live in the cache and are replaced by the next yank's. An encrypted
+  archive's copies are deleted when it locks, so paste them before you leave it.
+
 ## How it works
 
 - The code is split by who needs it: `main.lua` answers Yazi's VFS calls and the fetcher
@@ -297,6 +321,7 @@ archive shows as before.
 - Old versions of an archive's cache are removed as soon as the archive changes.
 - Entering an archive removes cache entries not used for 7 days.
 - Edited copies are saved into their archive before either cleanup deletes them.
+- Clipboard copies (`clipboard = true`) are replaced by the next yank's.
 - `g z` (`plugin zipfs clean`) empties the whole cache, except archives open in a tab (Yazi
   doesn't re-detect file types after a clean, so their previews would break) and archives
   with files yanked out of them (a paste still reads those).
